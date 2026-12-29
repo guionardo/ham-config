@@ -27,9 +27,10 @@ Prove read and write behavior on real hardware and reject cross-model images.
 
 Present channel and radio-setting data in an Android editor, with validation
 derived from each driver’s capabilities. Preserve unknown image fields during
-round trips.
+round trips. Use CHIRP-compatible CSV as the portable channel interchange
+format, while keeping radio image backups model-specific.
 
-**Covers:** CONFIG-01, CONFIG-02, CONFIG-04, CONFIG-05
+**Covers:** CONFIG-01, CONFIG-02, CONFIG-04, CONFIG-05, CONFIG-06, CONFIG-07
 
 ## Phase 5: Safe Write Workflow and Open-Source Release
 
