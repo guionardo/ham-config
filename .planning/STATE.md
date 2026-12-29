@@ -19,16 +19,20 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Physical UV-5R read validated on a Redmi Note 9S with CH340 cable: firmware
   `HN5RV011`, 6472-byte image saved, SHA-256
   `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`.
+- Phase 2 UV-5R write path implemented: requires a backup read in the same
+  session, explicit confirmation, matching identity/firmware/auxiliary memory,
+  CHIRP write ranges, progress reporting, and read-back verification after
+  reconnecting the transport.
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
-  and dropped-byte downloads, HN5RV011 firmware, unsupported firmware rejection,
+  and dropped-byte downloads, HN5RV011 firmware, writes with verification,
+  original-firmware write ranges, unsupported firmware rejection, mismatches,
   timeouts, backup saving, and serial buffering.
-- No radio writes are enabled yet; only safe read and backup operations are
-  exposed in the UI.
+- Physical UV-5R write validation is pending.
 
 ## Next Actions
 
-1. Implement UV-5R write support with explicit backup/confirmation gates, then
-   validate on physical hardware against the known-good backup.
+1. Install the debug build and validate a physical UV-5R write against the
+   known-good backup, recording the hardware test report.
 2. Start Phase 3 Retevis RT-85 support after UV-5R read/write behavior is
    proven.
 3. Track remaining USB cable-chipset validation in issue #7.
@@ -43,4 +47,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-29 after physical UV-5R read validation*
+*Last updated: 2026-12-29 after implementing UV-5R write support*

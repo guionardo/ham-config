@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
                     onCheckTransport = viewModel::checkTransport,
                     onLoopbackTest = viewModel::runLoopbackTest,
                     onReadRadio = viewModel::readRadioAndSaveBackup,
+                    onWriteBackup = viewModel::writeLastBackup,
                 )
             }
         }

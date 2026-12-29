@@ -7,12 +7,14 @@ development.
 
 Phase 1 provides the Android app shell and USB diagnostics screen. Phase 2 adds
 Baofeng UV-5R read support: the complete radio image is downloaded, validated,
-identified by firmware, and saved as a local backup. Radio writes are not
-enabled yet. The project is a single `app` module using Kotlin, Jetpack
-Compose, and a minimum Android version of API 26. Gradle wrapper files are
-committed, so no separate Gradle installation is required. You do need JDK 17
-or newer (with `javac`) and the Android SDK platform, build tools, and platform
-tools.
+identified by firmware, and saved as a local backup. UV-5R write support is
+enabled only for the backup just read in the same session, behind an explicit
+confirmation and matching identity/firmware/auxiliary checks, with progress and
+read-back verification. The project is a single `app` module using Kotlin,
+Jetpack Compose, and a minimum Android version of API 26. Gradle wrapper files
+are committed, so no separate Gradle installation is required. You do need JDK
+17 or newer (with `javac`) and the Android SDK platform, build tools, and
+platform tools.
 
 ## Install the tools
 
@@ -96,6 +98,10 @@ port and must also remain connected to a computer.
    cable, switch it on, select a working channel, and use **Read radio and save
    backup**. The backup image and metadata are stored in the app's external
    files directory under `backups/`.
+10. To write, keep the radio connected, use **Write backup to radio…**, read the
+    warning carefully, and confirm. The app refuses mismatched radios or images
+    and verifies the written image by reading it back; keep the radio connected
+    until verification finishes.
 
 Command-line checks:
 

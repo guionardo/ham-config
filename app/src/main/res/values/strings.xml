@@ -9,6 +9,9 @@
     <string name="action_check_transport">Check transport (open / close)</string>
     <string name="action_loopback">Loopback test</string>
     <string name="action_read_radio">Read radio and save backup</string>
+    <string name="action_write_backup">Write backup to radio…</string>
+    <string name="action_confirm_write">Write to radio</string>
+    <string name="action_cancel">Cancel</string>
     <string name="action_retry">Retry</string>
 
     <string name="section_devices">USB devices (%1$d)</string>
@@ -47,6 +50,9 @@
 
     <string name="loopback_hint">For the loopback test, disconnect the radio and short the TX and RX pins on the cable\'s radio plug, then retry. Do not run it with a radio connected.</string>
     <string name="radio_read_hint">Switch the radio on, connect it to the programming cable, select a working channel, then read. The app identifies the firmware and saves a complete backup; it does not write to the radio.</string>
+    <string name="write_hint">Restores the saved image to the connected radio and verifies it by reading it back. Keep the radio connected until finished.</string>
+    <string name="write_confirm_title">Overwrite radio configuration?</string>
+    <string name="write_confirm_message">Writing can overwrite the radio\'s configuration. If the cable is disconnected or the radio powers off during the write, the radio may become unusable.\n\nOnly continue for %1$s (%2$s) with backup %3$s, and do not disconnect the radio until verification finishes.</string>
     <string name="transport_idle">No transport check performed yet. Grant USB permission, then open the port.</string>
 
     <string name="msg_waiting_permission">Waiting for USB permission…</string>
@@ -66,5 +72,12 @@
     <string name="msg_radio_reading">Reading Baofeng UV-5R image…</string>
     <string name="msg_radio_read_ok">Backup saved for %1$s (%2$s), %3$d bytes, SHA-256 %4$s.</string>
     <string name="msg_radio_read_failed">Radio read failed: %1$s</string>
+    <string name="msg_write_no_backup">Read the radio and save a backup before writing.</string>
+    <string name="msg_write_preparing">Preparing radio for write…</string>
+    <string name="msg_write_progress">Writing radio image: %1$d / %2$d blocks…</string>
+    <string name="msg_write_verifying">Verifying written image…</string>
+    <string name="msg_write_done">Write transferred; finishing verification…</string>
+    <string name="msg_write_verified">Write verified for %1$s (%2$s), %3$d bytes, SHA-256 %4$s.</string>
+    <string name="msg_write_failed">Radio write failed: %1$s</string>
     <string name="msg_list_failed">Could not enumerate USB devices: %1$s</string>
 </resources>

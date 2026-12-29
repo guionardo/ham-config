@@ -16,8 +16,8 @@
 
 - [ ] **RADIO-01**: User can select or confirm Baofeng UV-5R or Retevis RT-85. (UV-5R read path implemented; RT-85 pending.)
 - [ ] **RADIO-02**: App reads a complete radio image and identifies the radio/firmware when available. (UV-5R read validated on physical hardware with `HN5RV011` firmware; RT-85 pending.)
-- [ ] **RADIO-03**: App writes a validated image back to the matching radio model.
-- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R read path rejects unsupported firmware; write compatibility checks pending.)
+- [ ] **RADIO-03**: App writes a validated image back to the matching radio model. (UV-5R write path implemented with compatibility checks and read-back verification; physical hardware validation pending.)
+- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R read and write paths reject unsupported firmware and mismatched radio images; RT-85 pending.)
 
 ### Configuration
 
@@ -31,8 +31,8 @@
 
 ### Safety and Usability
 
-- [ ] **SAFE-01**: App warns that writing can overwrite the radio and requires explicit confirmation.
-- [ ] **SAFE-02**: App shows progress and does not claim success until the write completes and can be verified.
+- [ ] **SAFE-01**: App warns that writing can overwrite the radio and requires explicit confirmation. (UV-5R write confirmation implemented; physical validation pending.)
+- [ ] **SAFE-02**: App shows progress and does not claim success until the write completes and can be verified. (UV-5R progress and read-back verification implemented; physical validation pending.)
 - [ ] **SAFE-03**: App supports offline use after installation.
 - [ ] **SAFE-04**: App documents supported cables, connection steps, and known firmware limitations.
 
@@ -55,7 +55,7 @@
 | Requirement Group | Phase | Status |
 |-------------------|-------|--------|
 | USB-01–04 | Phase 1 | Complete for CH340; other chipsets tracked in #7 |
-| RADIO-01–04 | Phases 2–3 | UV-5R read and backup implemented and hardware-validated; writes and RT-85 pending |
+| RADIO-01–04 | Phases 2–3 | UV-5R read and backup hardware-validated; write path implemented, hardware validation and RT-85 pending |
 | CONFIG-01–07 | Phase 4 | Pending |
 | SAFE-01–04 | Phase 5 | Pending |
 

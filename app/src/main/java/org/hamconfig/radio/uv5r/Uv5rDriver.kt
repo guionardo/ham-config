@@ -5,6 +5,8 @@ import org.hamconfig.radio.RadioException
 import org.hamconfig.radio.RadioIdentity
 import org.hamconfig.radio.RadioImage
 import org.hamconfig.radio.RadioModel
+import org.hamconfig.radio.RadioWritePhase
+import org.hamconfig.radio.RadioWriteProgress
 import org.hamconfig.transport.Hex
 import org.hamconfig.transport.SerialStream
 import org.hamconfig.transport.SerialTimeoutException
@@ -13,11 +15,11 @@ import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 /**
- * Baofeng UV-5R read driver following the CHIRP clone protocol.
+ * Baofeng UV-5R clone driver following the CHIRP protocol.
  *
- * The driver owns the transport lifecycle and only reads from the radio. It
- * reads the firmware probe first so unsupported firmware is rejected before
- * downloading the full image.
+ * The driver owns the transport lifecycle. Writes first verify that the image
+ * and connected radio have matching identity, firmware, and auxiliary memory,
+ * then send the CHIRP write ranges and verify the result by reading it back.
  */
 class Uv5rDriver(
     private val identTimeoutMs: Int = 1_000,
@@ -25,31 +27,14 @@ class Uv5rDriver(
     private val magicByteDelayMs: Long = 10,
     private val magicRetryDelayMs: Long = 1_500,
     private val postBlockDelayMs: Long = 50,
+    private val writeVerifyDelayMs: Long = 150,
 ) : RadioDriver {
     override val model: RadioModel = RadioModel.BAOFENG_UV5R
 
     override fun read(transport: SerialTransport): RadioImage {
         try {
             transport.open()
-            val stream = SerialStream(transport)
-            val ident = identify(transport, stream)
-            val probe = readFirmwareProbe(stream)
-            val identity = decodeIdentity(ident, probe.firmware)
-            val main = readMainMemory(stream)
-            val aux = readAuxMemory(stream, probe.droppedByte)
-
-            val bytes = ByteArray(Uv5rProtocol.IMAGE_SIZE)
-            ident.copyInto(bytes, destinationOffset = 0)
-            main.copyInto(bytes, destinationOffset = IDENT_SIZE)
-            aux.copyInto(bytes, destinationOffset = IDENT_SIZE + Uv5rProtocol.MAIN_SIZE)
-
-            val assembledFirmware = Uv5rProtocol.firmwareVersionFromImage(bytes)
-            if (!assembledFirmware.contentEquals(probe.firmware)) {
-                throw RadioException(
-                    "Downloaded image firmware does not match the radio's firmware probe.",
-                )
-            }
-            return RadioImage(model = model, identity = identity, bytes = bytes)
+            return readOnOpenTransport(transport)
         } catch (error: RadioException) {
             throw error
         } catch (error: Exception) {
@@ -58,6 +43,182 @@ class Uv5rDriver(
         } finally {
             runCatching { transport.close() }
         }
+    }
+
+    override fun write(
+        transport: SerialTransport,
+        image: RadioImage,
+        onProgress: (RadioWriteProgress) -> Unit,
+    ): RadioImage {
+        val expectedIdentity = validateImageForWrite(image)
+        try {
+            onProgress(RadioWriteProgress(RadioWritePhase.PREPARING))
+            transport.open()
+            val stream = SerialStream(transport)
+            val radioIdent = identify(transport, stream)
+            val imageIdent = image.bytes.copyOfRange(0, IDENT_SIZE)
+            if (!radioIdent.contentEquals(imageIdent)) {
+                throw RadioException(
+                    "The backup identity does not match the connected radio. " +
+                        "Read the connected radio and save a new backup before writing.",
+                )
+            }
+
+            val probe = readAuxProbe(stream)
+            val imageFirmware = Uv5rProtocol.firmwareVersionFromImage(image.bytes)
+            if (!probe.firmware.contentEquals(imageFirmware)) {
+                throw RadioException(
+                    "Radio firmware ${firmwareLabel(probe.firmware)} does not match " +
+                        "backup firmware ${expectedIdentity.firmwareLabel}. Refusing to write.",
+                )
+            }
+            val radioIsOriginal = originalFlag(probe.firmware)
+            val imageIsOriginal = originalFlag(imageFirmware)
+            if (radioIsOriginal != imageIsOriginal) {
+                throw RadioException(
+                    "Backup firmware generation does not match the connected radio. Refusing to write.",
+                )
+            }
+            if (!auxiliaryMemoryMatches(image.bytes, probe)) {
+                throw RadioException(
+                    "Radio auxiliary memory does not match the backup. " +
+                        "Read the connected radio and save a new backup before writing.",
+                )
+            }
+
+            val auxRanges = if (imageIsOriginal) ORIGINAL_AUX_WRITE_RANGES else FULL_AUX_WRITE_RANGES
+            val totalBlocks = countWriteBlocks(MAIN_WRITE_RANGES) + countWriteBlocks(auxRanges)
+            var completedBlocks = 0
+            onProgress(RadioWriteProgress(RadioWritePhase.WRITING, 0, totalBlocks))
+
+            try {
+                for ((start, end) in MAIN_WRITE_RANGES) {
+                    var imageOffset = start
+                    while (imageOffset < end) {
+                        val radioAddress = imageOffset - IDENT_SIZE
+                        sendBlock(
+                            stream = stream,
+                            address = radioAddress,
+                            data = image.bytes.copyOfRange(imageOffset, imageOffset + WRITE_BLOCK_SIZE),
+                        )
+                        completedBlocks++
+                        onProgress(RadioWriteProgress(RadioWritePhase.WRITING, completedBlocks, totalBlocks))
+                        imageOffset += WRITE_BLOCK_SIZE
+                    }
+                }
+
+                for ((start, end) in auxRanges) {
+                    var radioAddress = start
+                    while (radioAddress < end) {
+                        val imageOffset = AUX_IMAGE_OFFSET + (radioAddress - Uv5rProtocol.AUX_START)
+                        sendBlock(
+                            stream = stream,
+                            address = radioAddress,
+                            data = image.bytes.copyOfRange(imageOffset, imageOffset + WRITE_BLOCK_SIZE),
+                        )
+                        completedBlocks++
+                        onProgress(RadioWriteProgress(RadioWritePhase.WRITING, completedBlocks, totalBlocks))
+                        radioAddress += WRITE_BLOCK_SIZE
+                    }
+                }
+            } catch (error: Exception) {
+                val detail = error.message ?: error.javaClass.simpleName
+                throw RadioException(
+                    "Radio write stopped partway through: $detail. " +
+                        "Do not retry blindly; restore the known-good backup before relying on the radio.",
+                    error,
+                )
+            }
+
+            onProgress(RadioWriteProgress(RadioWritePhase.VERIFYING))
+            val verified = try {
+                runCatching { transport.close() }
+                sleep(writeVerifyDelayMs)
+                transport.open()
+                readOnOpenTransport(transport)
+            } catch (error: Exception) {
+                val detail = error.message ?: error.javaClass.simpleName
+                throw RadioException(
+                    "Write completed, but read-back verification failed: $detail. " +
+                        "Restore the known-good backup before relying on the radio.",
+                    error,
+                )
+            }
+            if (!verified.bytes.contentEquals(image.bytes)) {
+                val mismatch = firstMismatchOffset(image.bytes, verified.bytes)
+                val expected = image.bytes[mismatch].toInt() and 0xFF
+                val actual = verified.bytes[mismatch].toInt() and 0xFF
+                throw RadioException(
+                    String.format(
+                        Locale.ROOT,
+                        "Read-back verification failed at image offset 0x%04X " +
+                            "(expected 0x%02X, read 0x%02X). Restore the known-good backup.",
+                        mismatch,
+                        expected,
+                        actual,
+                    ),
+                )
+            }
+
+            onProgress(RadioWriteProgress(RadioWritePhase.DONE, totalBlocks, totalBlocks))
+            return verified
+        } catch (error: RadioException) {
+            throw error
+        } catch (error: Exception) {
+            val detail = error.message ?: error.javaClass.simpleName
+            throw RadioException("Baofeng UV-5R write failed: $detail", error)
+        } finally {
+            runCatching { transport.close() }
+        }
+    }
+
+    private fun readOnOpenTransport(transport: SerialTransport): RadioImage {
+        val stream = SerialStream(transport)
+        val ident = identify(transport, stream)
+        val probe = readFirmwareProbe(stream)
+        val identity = decodeIdentity(ident, probe.firmware)
+        val main = readMainMemory(stream)
+        val aux = readAuxMemory(stream, probe.droppedByte)
+
+        val bytes = ByteArray(Uv5rProtocol.IMAGE_SIZE)
+        ident.copyInto(bytes, destinationOffset = 0)
+        main.copyInto(bytes, destinationOffset = IDENT_SIZE)
+        aux.copyInto(bytes, destinationOffset = IDENT_SIZE + Uv5rProtocol.MAIN_SIZE)
+
+        val assembledFirmware = Uv5rProtocol.firmwareVersionFromImage(bytes)
+        if (!assembledFirmware.contentEquals(probe.firmware)) {
+            throw RadioException(
+                "Downloaded image firmware does not match the radio's firmware probe.",
+            )
+        }
+        return RadioImage(model = model, identity = identity, bytes = bytes)
+    }
+
+    private fun validateImageForWrite(image: RadioImage): RadioIdentity {
+        if (image.model != model) {
+            throw RadioException("Only Baofeng UV-5R images can be written by this driver.")
+        }
+        if (image.size != Uv5rProtocol.IMAGE_SIZE) {
+            throw RadioException(
+                "UV-5R image must be ${Uv5rProtocol.IMAGE_SIZE} bytes; got ${image.size}.",
+            )
+        }
+        val ident = image.bytes.copyOfRange(0, IDENT_SIZE)
+        val firmware = Uv5rProtocol.firmwareVersionFromImage(image.bytes)
+        val parsed = decodeIdentity(ident, firmware)
+        if (image.identity.model != model ||
+            image.identity.identHex != parsed.identHex ||
+            image.identity.firmwareLabel != parsed.firmwareLabel ||
+            image.identity.firmwareHex != parsed.firmwareHex ||
+            image.identity.baseType != parsed.baseType ||
+            image.identity.isOriginalFirmware != parsed.isOriginalFirmware
+        ) {
+            throw RadioException(
+                "Image metadata does not match the image contents. " +
+                    "Read the radio again and save a fresh backup.",
+            )
+        }
+        return parsed
     }
 
     private fun identify(transport: SerialTransport, stream: SerialStream): ByteArray {
@@ -161,6 +322,89 @@ class Uv5rDriver(
             firmware = firmware,
             droppedByte = droppedByte == DROPPED_BYTE_MARKER,
         )
+    }
+
+    private fun readAuxProbe(stream: SerialStream): AuxProbe {
+        readBlock(
+            stream = stream,
+            address = Uv5rProtocol.FIRMWARE_PROBE_DISCARD_ADDRESS,
+            size = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_SIZE,
+            firstCommand = true,
+        )
+        val firmwareBlock = readBlock(
+            stream = stream,
+            address = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_ADDRESS,
+            size = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_SIZE,
+            firstCommand = false,
+        )
+        val block2 = readBlock(
+            stream = stream,
+            address = 0x1F00,
+            size = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_SIZE,
+            firstCommand = false,
+        )
+        val block3 = readBlock(
+            stream = stream,
+            address = 0x1F40,
+            size = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_SIZE,
+            firstCommand = false,
+        )
+        val block4 = readBlock(
+            stream = stream,
+            address = 0x1F80,
+            size = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_SIZE,
+            firstCommand = false,
+        )
+        val block5 = readBlock(
+            stream = stream,
+            address = Uv5rProtocol.DROPPED_BYTE_PROBE_BLOCK_ADDRESS,
+            size = Uv5rProtocol.FIRMWARE_PROBE_BLOCK_SIZE,
+            firstCommand = false,
+        )
+
+        val firmwareStart = Uv5rProtocol.FIRMWARE_PROBE_OFFSET_IN_BLOCK
+        val firmware = firmwareBlock.copyOfRange(
+            firmwareStart,
+            firmwareStart + Uv5rProtocol.FIRMWARE_LENGTH,
+        )
+        val area1 = block2 + block3.copyOfRange(0, 32)
+        val area2 = block3.copyOfRange(48, 64)
+        val area3 = block4.copyOfRange(16, 64)
+        return AuxProbe(
+            firmware = firmware,
+            area1 = area1,
+            area2 = area2,
+            area3 = area3,
+            droppedByte = block5[Uv5rProtocol.DROPPED_BYTE_PROBE_OFFSET] == DROPPED_BYTE_MARKER,
+        )
+    }
+
+    private fun auxiliaryMemoryMatches(image: ByteArray, probe: AuxProbe): Boolean {
+        val imageArea1 = image.copyOfRange(0x1848, 0x18A8)
+        val imageArea2 = image.copyOfRange(0x18B8, 0x18C8)
+        val imageArea3 = image.copyOfRange(0x18D8, 0x1908)
+        return imageArea1.contentEquals(probe.area1) &&
+            imageArea2.contentEquals(probe.area2) &&
+            imageArea3.contentEquals(probe.area3)
+    }
+
+    private fun sendBlock(stream: SerialStream, address: Int, data: ByteArray) {
+        val packet = ByteArray(4 + data.size)
+        packet[0] = 'X'.code.toByte()
+        packet[1] = ((address ushr 8) and 0xFF).toByte()
+        packet[2] = (address and 0xFF).toByte()
+        packet[3] = data.size.toByte()
+        data.copyInto(packet, destinationOffset = 4)
+
+        stream.write(packet)
+        sleep(postBlockDelayMs)
+        val blockName = String.format(Locale.ROOT, "write block 0x%04X", address)
+        val ack = stream.readExact(1, blockTimeoutMs, "ACK for $blockName")
+        if (ack[0] != ACK) {
+            throw RadioException(
+                "Radio refused $blockName with response 0x${hexByte(ack[0])}.",
+            )
+        }
     }
 
     private fun decodeIdentity(ident: ByteArray, firmware: ByteArray): RadioIdentity {
@@ -293,15 +537,25 @@ class Uv5rDriver(
     }
 
     private fun parseOriginalFirmware(firmware: ByteArray): Boolean? {
-        val marker = BFB_MARKER
-        val index = firmware.indexOfSubarray(marker)
-        if (index < 0 || index + marker.size + 3 > firmware.size) return null
+        val index = firmware.indexOfSubarray(BFB_MARKER)
+        if (index < 0 || index + BFB_MARKER.size + 3 > firmware.size) return null
         val version = firmware
-            .copyOfRange(index + marker.size, index + marker.size + 3)
+            .copyOfRange(index + BFB_MARKER.size, index + BFB_MARKER.size + 3)
             .toString(Charsets.US_ASCII)
             .toIntOrNull()
             ?: return null
         return version < ORIGINAL_FIRMWARE_CUTOFF
+    }
+
+    private fun originalFlag(firmware: ByteArray): Boolean {
+        val parsed = parseOriginalFirmware(firmware)
+        if (parsed != null) return parsed
+        if (firmware.containsSubarray(BFB_MARKER)) {
+            throw RadioException(
+                "Unable to parse radio firmware version '${firmwareLabel(firmware)}'.",
+            )
+        }
+        return false
     }
 
     private fun firmwareLabel(firmware: ByteArray): String = buildString(firmware.size) {
@@ -310,6 +564,16 @@ class Uv5rDriver(
             append(if (value in 0x20..0x7E) value.toChar() else ' ')
         }
     }.trim()
+
+    private fun firstMismatchOffset(expected: ByteArray, actual: ByteArray): Int {
+        for (index in expected.indices) {
+            if (expected[index] != actual[index]) return index
+        }
+        return 0
+    }
+
+    private fun countWriteBlocks(ranges: List<Pair<Int, Int>>): Int =
+        ranges.sumOf { (start, end) -> (end - start) / WRITE_BLOCK_SIZE }
 
     private fun drainInput(transport: SerialTransport) {
         try {
@@ -357,16 +621,39 @@ class Uv5rDriver(
         val droppedByte: Boolean,
     )
 
+    private data class AuxProbe(
+        val firmware: ByteArray,
+        val area1: ByteArray,
+        val area2: ByteArray,
+        val area3: ByteArray,
+        val droppedByte: Boolean,
+    )
+
     private class IdentRejected(message: String) : Exception(message)
 
     companion object {
-        private const val IDENT_SIZE = 8
+        private const val IDENT_SIZE = Uv5rProtocol.IDENT_SIZE
         private const val ACK: Byte = 0x06
         private const val ENTER_CLONE: Byte = 0x02
         private const val END_OF_IDENT: Byte = 0xDD.toByte()
         private const val DROPPED_BYTE_MARKER: Byte = 0xFF.toByte()
         private const val ORIGINAL_FIRMWARE_CUTOFF = 291
         private const val DRAIN_TIMEOUT_MS = 25
+        private const val WRITE_BLOCK_SIZE = 0x10
+        private const val AUX_IMAGE_OFFSET = IDENT_SIZE + Uv5rProtocol.MAIN_SIZE
         private val BFB_MARKER = "BFB".encodeToByteArray()
+
+        private val MAIN_WRITE_RANGES = listOf(
+            0x0008 to 0x0CF8,
+            0x0D08 to 0x0DF8,
+            0x0E08 to 0x1808,
+        )
+        private val FULL_AUX_WRITE_RANGES = listOf(
+            0x1EC0 to 0x2000,
+        )
+        private val ORIGINAL_AUX_WRITE_RANGES = listOf(
+            0x1EE0 to 0x1EF0,
+            0x1FC0 to 0x1FE0,
+        )
     }
 }

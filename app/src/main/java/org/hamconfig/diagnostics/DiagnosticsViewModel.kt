@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hamconfig.R
 import org.hamconfig.radio.RadioBackupStore
+import org.hamconfig.radio.RadioImage
+import org.hamconfig.radio.RadioWritePhase
+import org.hamconfig.radio.RadioWriteProgress
 import org.hamconfig.radio.uv5r.Uv5rDriver
 import org.hamconfig.transport.ProbeOutcome
 import org.hamconfig.transport.TransportProbe
@@ -41,6 +44,12 @@ data class BackupSummary(
     val directoryPath: String,
 )
 
+data class OperationProgress(
+    val label: String,
+    val completedBlocks: Int = 0,
+    val totalBlocks: Int = 0,
+)
+
 data class DiagnosticUiState(
     val devices: List<UsbDeviceSummary> = emptyList(),
     val selectedDeviceId: Int? = null,
@@ -48,10 +57,16 @@ data class DiagnosticUiState(
     val statusMessage: String? = null,
     val statusIsError: Boolean = false,
     val lastBackup: BackupSummary? = null,
+    val progress: OperationProgress? = null,
 ) {
     val selectedDevice: UsbDeviceSummary?
         get() = devices.firstOrNull { it.deviceId == selectedDeviceId }
 }
+
+private data class ReadOutcome(
+    val image: RadioImage,
+    val summary: BackupSummary,
+)
 
 class DiagnosticsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
@@ -63,6 +78,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val baseDirectory = app.getExternalFilesDir(null) ?: app.filesDir
         RadioBackupStore(File(baseDirectory, BACKUP_DIRECTORY))
     }
+    private var lastReadImage: RadioImage? = null
 
     private val _uiState = MutableStateFlow(DiagnosticUiState())
     val uiState: StateFlow<DiagnosticUiState> = _uiState.asStateFlow()
@@ -273,6 +289,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.update {
                 it.copy(
                     busy = true,
+                    progress = null,
                     statusMessage = app.getString(R.string.msg_radio_reading),
                     statusIsError = false,
                 )
@@ -283,37 +300,43 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         ?: throw IOException(app.getString(R.string.msg_no_port))
                     val image = uv5rDriver.read(UsbSerialTransport(port, usbManager))
                     val saved = backupStore.save(image)
-                    BackupSummary(
-                        modelName = image.identity.model.displayName,
-                        firmwareLabel = image.identity.firmwareLabel,
-                        baseType = image.identity.baseType,
-                        size = image.size,
-                        sha256 = saved.sha256,
-                        imageFileName = saved.imageFile.name,
-                        metadataFileName = saved.metadataFile.name,
-                        directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
+                    ReadOutcome(
+                        image = image,
+                        summary = BackupSummary(
+                            modelName = image.identity.model.displayName,
+                            firmwareLabel = image.identity.firmwareLabel,
+                            baseType = image.identity.baseType,
+                            size = image.size,
+                            sha256 = saved.sha256,
+                            imageFileName = saved.imageFile.name,
+                            metadataFileName = saved.metadataFile.name,
+                            directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
+                        ),
                     )
                 }
             }
-            result.onSuccess { summary ->
+            result.onSuccess { outcome ->
+                lastReadImage = outcome.image
                 _uiState.update {
                     it.copy(
                         busy = false,
+                        progress = null,
                         statusMessage = app.getString(
                             R.string.msg_radio_read_ok,
-                            summary.modelName,
-                            summary.firmwareLabel,
-                            summary.size,
-                            summary.sha256,
+                            outcome.summary.modelName,
+                            outcome.summary.firmwareLabel,
+                            outcome.summary.size,
+                            outcome.summary.sha256,
                         ),
                         statusIsError = false,
-                        lastBackup = summary,
+                        lastBackup = outcome.summary,
                     )
                 }
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
                         busy = false,
+                        progress = null,
                         statusMessage = app.getString(
                             R.string.msg_radio_read_failed,
                             error.message ?: error.javaClass.simpleName,
@@ -323,6 +346,93 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         }
+    }
+
+    fun writeLastBackup() {
+        val image = lastReadImage
+        if (image == null) {
+            setStatus(app.getString(R.string.msg_write_no_backup), isError = true)
+            return
+        }
+        val device = selectedDeviceReadyForTransport() ?: return
+        if (_uiState.value.busy) return
+
+        viewModelScope.launch {
+            val preparing = OperationProgress(app.getString(R.string.msg_write_preparing))
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    progress = preparing,
+                    statusMessage = preparing.label,
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val port = deviceLister.findPort(device.deviceId)
+                        ?: throw IOException(app.getString(R.string.msg_no_port))
+                    uv5rDriver.write(
+                        transport = UsbSerialTransport(port, usbManager),
+                        image = image,
+                    ) { progress ->
+                        val operation = progress.toOperationProgress()
+                        _uiState.update {
+                            it.copy(
+                                progress = operation,
+                                statusMessage = operation.label,
+                            )
+                        }
+                    }
+                }
+            }
+            result.onSuccess { verified ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        progress = null,
+                        statusMessage = app.getString(
+                            R.string.msg_write_verified,
+                            verified.identity.model.displayName,
+                            verified.identity.firmwareLabel,
+                            verified.size,
+                            verified.sha256,
+                        ),
+                        statusIsError = false,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        progress = null,
+                        statusMessage = app.getString(
+                            R.string.msg_write_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun RadioWriteProgress.toOperationProgress(): OperationProgress = when (phase) {
+        RadioWritePhase.PREPARING -> OperationProgress(
+            label = app.getString(R.string.msg_write_preparing),
+        )
+        RadioWritePhase.WRITING -> OperationProgress(
+            label = app.getString(R.string.msg_write_progress, completedBlocks, totalBlocks),
+            completedBlocks = completedBlocks,
+            totalBlocks = totalBlocks,
+        )
+        RadioWritePhase.VERIFYING -> OperationProgress(
+            label = app.getString(R.string.msg_write_verifying),
+        )
+        RadioWritePhase.DONE -> OperationProgress(
+            label = app.getString(R.string.msg_write_done),
+            completedBlocks = completedBlocks,
+            totalBlocks = totalBlocks,
+        )
     }
 
     private fun selectedDeviceReadyForTransport(): UsbDeviceSummary? {

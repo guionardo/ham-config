@@ -30,7 +30,12 @@ Phase 2 read support is implemented and physically validated for the Baofeng
 UV-5R: the driver performs the clone-mode handshake, reads and validates the
 complete image, identifies the firmware, and saves a local backup with SHA-256
 metadata. A physical UV-5R with `HN5RV011` firmware was read successfully over
-a CH340 cable. Radio writes are not enabled yet. See [`AGENTS.md`](AGENTS.md)
+a CH340 cable.
+
+UV-5R write support is also implemented: writing requires a backup read in the
+same session, an explicit confirmation warning, matching identity, firmware,
+and auxiliary memory checks, progress reporting, and read-back verification.
+Physical write validation is the next hardware step. See [`AGENTS.md`](AGENTS.md)
 and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It

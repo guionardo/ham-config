@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,8 +25,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,7 +56,16 @@ fun DiagnosticScreen(
     onCheckTransport: () -> Unit,
     onLoopbackTest: () -> Unit,
     onReadRadio: () -> Unit,
+    onWriteBackup: () -> Unit,
 ) {
+    var showWriteConfirmation by remember { mutableStateOf(false) }
+    val selected = state.selectedDevice
+    val writeEnabled = !state.busy &&
+        selected != null &&
+        selected.hasPermission &&
+        selected.driverName != null &&
+        state.lastBackup != null
+
     Scaffold(
         topBar = {
             TopAppBar(title = { Text(stringResource(R.string.diagnostics_title)) })
@@ -70,7 +86,18 @@ fun DiagnosticScreen(
             )
 
             if (state.busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                val progress = state.progress
+                if (progress != null && progress.totalBlocks > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (progress.completedBlocks.toFloat() / progress.totalBlocks)
+                                .coerceIn(0f, 1f)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
             }
 
             state.statusMessage?.let { message ->
@@ -115,7 +142,6 @@ fun DiagnosticScreen(
                 }
             }
 
-            val selected = state.selectedDevice
             if (selected == null && state.devices.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.select_device_hint),
@@ -134,8 +160,53 @@ fun DiagnosticScreen(
             }
 
             state.lastBackup?.let { backup ->
-                BackupCard(backup)
+                BackupCard(
+                    backup = backup,
+                    writeEnabled = writeEnabled,
+                    onWriteBackup = { showWriteConfirmation = true },
+                )
             }
+        }
+    }
+
+    if (showWriteConfirmation) {
+        val backup = state.lastBackup
+        if (backup != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!state.busy) showWriteConfirmation = false
+                },
+                title = { Text(stringResource(R.string.write_confirm_title)) },
+                text = {
+                    Text(
+                        stringResource(
+                            R.string.write_confirm_message,
+                            backup.modelName,
+                            backup.firmwareLabel,
+                            backup.imageFileName,
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showWriteConfirmation = false
+                            onWriteBackup()
+                        },
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(R.string.action_confirm_write))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showWriteConfirmation = false },
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                },
+            )
         }
     }
 }
@@ -349,7 +420,11 @@ private fun SelectedDeviceCard(
 }
 
 @Composable
-private fun BackupCard(backup: BackupSummary) {
+private fun BackupCard(
+    backup: BackupSummary,
+    writeEnabled: Boolean,
+    onWriteBackup: () -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -391,6 +466,24 @@ private fun BackupCard(backup: BackupSummary) {
                 label = stringResource(R.string.info_backup_folder),
                 value = backup.directoryPath,
             )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            Text(
+                text = stringResource(R.string.write_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onWriteBackup,
+                enabled = writeEnabled,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.action_write_backup))
+            }
         }
     }
 }
