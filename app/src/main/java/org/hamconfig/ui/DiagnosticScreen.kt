@@ -1,0 +1,341 @@
+package org.hamconfig.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.hamconfig.R
+import org.hamconfig.diagnostics.DiagnosticUiState
+import org.hamconfig.usb.UsbDeviceSummary
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DiagnosticScreen(
+    state: DiagnosticUiState,
+    onRefresh: () -> Unit,
+    onSelectDevice: (Int) -> Unit,
+    onRequestPermission: (Int) -> Unit,
+    onCheckTransport: () -> Unit,
+    onLoopbackTest: () -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(stringResource(R.string.diagnostics_title)) })
+        },
+    ) { contentPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.diagnostics_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (state.busy) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            state.statusMessage?.let { message ->
+                StatusBanner(message = message, isError = state.statusIsError)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.section_devices, state.devices.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onRefresh, enabled = !state.busy) {
+                    Text(stringResource(R.string.action_refresh))
+                }
+            }
+
+            if (state.devices.isEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(R.string.no_devices),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            } else {
+                state.devices.forEach { device ->
+                    DeviceCard(
+                        device = device,
+                        selected = device.deviceId == state.selectedDeviceId,
+                        onClick = { onSelectDevice(device.deviceId) },
+                    )
+                }
+            }
+
+            val selected = state.selectedDevice
+            if (selected == null && state.devices.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.select_device_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (selected != null) {
+                SelectedDeviceCard(
+                    device = selected,
+                    busy = state.busy,
+                    onRequestPermission = { onRequestPermission(selected.deviceId) },
+                    onCheckTransport = onCheckTransport,
+                    onLoopbackTest = onLoopbackTest,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBanner(message: String, isError: Boolean) {
+    val container = if (isError) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val content = if (isError) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = container,
+        contentColor = content,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun DeviceCard(
+    device: UsbDeviceSummary,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { this.selected = selected },
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = device.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
+                    Spacer(Modifier.width(8.dp))
+                    BadgeLabel(stringResource(R.string.device_selected_badge))
+                }
+            }
+            Text(
+                text = "${stringResource(R.string.info_vid_pid)} ${device.vidPid}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BadgeLabel(
+                    device.driverName
+                        ?: stringResource(R.string.unsupported_driver),
+                )
+                BadgeLabel(
+                    if (device.hasPermission) {
+                        stringResource(R.string.permission_granted)
+                    } else {
+                        stringResource(R.string.permission_required)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BadgeLabel(text: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(8.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun SelectedDeviceCard(
+    device: UsbDeviceSummary,
+    busy: Boolean,
+    onRequestPermission: () -> Unit,
+    onCheckTransport: () -> Unit,
+    onLoopbackTest: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.section_selected),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_manufacturer),
+                value = device.manufacturerName
+                    ?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.value_not_available),
+            )
+            InfoRow(
+                label = stringResource(R.string.info_driver),
+                value = device.driverName ?: stringResource(R.string.value_none),
+            )
+            InfoRow(
+                label = stringResource(R.string.info_ports),
+                value = device.portCount.toString(),
+            )
+            InfoRow(
+                label = stringResource(R.string.info_permission),
+                value = if (device.hasPermission) {
+                    stringResource(R.string.permission_granted)
+                } else {
+                    stringResource(R.string.permission_required)
+                },
+            )
+            device.interfaceSummary?.let { summary ->
+                InfoRow(label = stringResource(R.string.info_interface), value = summary)
+            }
+            device.endpointSummary?.let { summary ->
+                InfoRow(label = stringResource(R.string.info_endpoints), value = summary)
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            if (!device.hasPermission) {
+                Button(
+                    onClick = onRequestPermission,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.action_grant_permission))
+                }
+            }
+
+            val transportEnabled = !busy && device.hasPermission && device.driverName != null
+            Button(
+                onClick = onCheckTransport,
+                enabled = transportEnabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.action_check_transport))
+            }
+            OutlinedButton(
+                onClick = onLoopbackTest,
+                enabled = transportEnabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.action_loopback))
+            }
+
+            if (device.hasPermission && device.driverName != null) {
+                Text(
+                    text = stringResource(R.string.loopback_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(104.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

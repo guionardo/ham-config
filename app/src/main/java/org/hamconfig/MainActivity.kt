@@ -1,0 +1,48 @@
+package org.hamconfig
+
+import android.content.Intent
+import android.hardware.usb.UsbManager
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.hamconfig.diagnostics.DiagnosticsViewModel
+import org.hamconfig.ui.DiagnosticScreen
+import org.hamconfig.ui.theme.HamConfigTheme
+import org.hamconfig.usb.usbDeviceExtra
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: DiagnosticsViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleUsbIntent(intent)
+        setContent {
+            HamConfigTheme {
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                DiagnosticScreen(
+                    state = uiState,
+                    onRefresh = viewModel::refresh,
+                    onSelectDevice = viewModel::selectDevice,
+                    onRequestPermission = viewModel::requestPermission,
+                    onCheckTransport = viewModel::checkTransport,
+                    onLoopbackTest = viewModel::runLoopbackTest,
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUsbIntent(intent)
+    }
+
+    private fun handleUsbIntent(intent: Intent?) {
+        if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        val device = intent.usbDeviceExtra() ?: return
+        viewModel.onDeviceAttached(device.deviceId)
+    }
+}
