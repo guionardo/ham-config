@@ -27,17 +27,17 @@ loopback test were validated on a physical Android device; remaining cable
 chipsets are tracked in the hardware validation matrix.
 
 Phase 2 read support is implemented and physically validated for the Baofeng
-UV-5R: the driver performs the clone-mode handshake, reads and validates the
-complete image, identifies the firmware, and saves a local backup with SHA-256
-metadata. A physical UV-5R with `HN5RV011` firmware was read successfully over
-a CH340 cable.
+UV-5R/UV-5RA family: the driver performs the clone-mode handshake, reads and
+validates the complete image, identifies the firmware, and saves a local backup
+with SHA-256 metadata. A physical UV-5RA with `HN5RV011` firmware—configured in
+CHIRP as a UV-5R—was read successfully over a CH340 cable.
 
 UV-5R write support is also implemented and physically validated: writing
 requires a backup read in the same session, an explicit confirmation warning,
 matching identity, firmware, and auxiliary memory checks, progress reporting,
-and read-back verification in the active clone session. A physical UV-5R with
-`HN5RV011` firmware was written from a fresh backup and verified; a follow-up
-read matched the original SHA-256. See [`AGENTS.md`](AGENTS.md) and
+and read-back verification in the active clone session. The physical UV-5RA
+with `HN5RV011` firmware was written from a fresh backup and verified; a
+follow-up read matched the original SHA-256. See [`AGENTS.md`](AGENTS.md) and
 [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It

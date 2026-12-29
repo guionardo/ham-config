@@ -16,14 +16,14 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Phase 2 UV-5R read path implemented: clone handshake, firmware probe with
   dropped-byte workaround, complete 0x1948-byte image download, firmware/model
   validation, and local backup plus metadata with SHA-256.
-- Physical UV-5R read validated on a Redmi Note 9S with CH340 cable: firmware
+- Physical UV-5RA read validated on a Redmi Note 9S with CH340 cable: firmware
   `HN5RV011`, 6472-byte image saved, SHA-256
   `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`.
 - Phase 2 UV-5R write path implemented and physical-hardware validated:
   requires a backup read in the same session, explicit confirmation, matching
   identity/firmware/auxiliary memory, CHIRP write ranges, progress reporting,
   and read-back verification in the active clone session.
-- Physical UV-5R write validated on a Redmi Note 9S with CH340 cable: fresh
+- Physical UV-5RA write validated on a Redmi Note 9S with CH340 cable: fresh
   backup SHA-256 `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`
   was written in 402 blocks, verified by read-back, and a follow-up read
   produced the same checksum.
@@ -40,6 +40,8 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 ## Open Follow-ups
 
+- The validated physical unit is a Baofeng UV-5RA, which CHIRP configures as a
+  UV-5R; the driver labels it under the UV-5R family.
 - `HN5RV011` is accepted as a UV-5R variant, but `HN5RV01` is also listed as a
   UV-82X3 marker in CHIRP. Track stricter multi-model classification before
   broadening driver matching.
