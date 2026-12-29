@@ -132,10 +132,8 @@ class Uv5rDriver(
 
             onProgress(RadioWriteProgress(RadioWritePhase.VERIFYING))
             val verified = try {
-                runCatching { transport.close() }
                 sleep(writeVerifyDelayMs)
-                transport.open()
-                readOnOpenTransport(transport)
+                verifyWrittenImage(stream, image, probe.droppedByte, expectedIdentity)
             } catch (error: Exception) {
                 val detail = error.message ?: error.javaClass.simpleName
                 throw RadioException(
@@ -170,6 +168,21 @@ class Uv5rDriver(
         } finally {
             runCatching { transport.close() }
         }
+    }
+
+    private fun verifyWrittenImage(
+        stream: SerialStream,
+        image: RadioImage,
+        droppedByte: Boolean,
+        identity: RadioIdentity,
+    ): RadioImage {
+        val main = readMainMemory(stream, tolerantAck = true)
+        val aux = readAuxMemory(stream, droppedByte, tolerantAck = true)
+        val bytes = ByteArray(Uv5rProtocol.IMAGE_SIZE)
+        image.bytes.copyOfRange(0, IDENT_SIZE).copyInto(bytes, destinationOffset = 0)
+        main.copyInto(bytes, destinationOffset = IDENT_SIZE)
+        aux.copyInto(bytes, destinationOffset = IDENT_SIZE + Uv5rProtocol.MAIN_SIZE)
+        return RadioImage(model = model, identity = identity, bytes = bytes)
     }
 
     private fun readOnOpenTransport(transport: SerialTransport): RadioImage {
@@ -434,7 +447,10 @@ class Uv5rDriver(
         )
     }
 
-    private fun readMainMemory(stream: SerialStream): ByteArray {
+    private fun readMainMemory(
+        stream: SerialStream,
+        tolerantAck: Boolean = false,
+    ): ByteArray {
         val image = ByteArray(Uv5rProtocol.MAIN_SIZE)
         var offset = 0
         for (address in 0 until Uv5rProtocol.MAIN_SIZE step Uv5rProtocol.MAIN_BLOCK_SIZE) {
@@ -443,6 +459,7 @@ class Uv5rDriver(
                 address = address,
                 size = Uv5rProtocol.MAIN_BLOCK_SIZE,
                 firstCommand = false,
+                tolerantAck = tolerantAck,
             )
             block.copyInto(image, destinationOffset = offset)
             offset += block.size
@@ -450,7 +467,11 @@ class Uv5rDriver(
         return image
     }
 
-    private fun readAuxMemory(stream: SerialStream, droppedByte: Boolean): ByteArray {
+    private fun readAuxMemory(
+        stream: SerialStream,
+        droppedByte: Boolean,
+        tolerantAck: Boolean = false,
+    ): ByteArray {
         val image = ByteArray(Uv5rProtocol.AUX_SIZE)
         var offset = 0
 
@@ -461,6 +482,7 @@ class Uv5rDriver(
                     address = address,
                     size = Uv5rProtocol.AUX_BLOCK_SIZE,
                     firstCommand = false,
+                    tolerantAck = tolerantAck,
                 )
                 block.copyInto(image, destinationOffset = offset)
                 offset += block.size
@@ -471,6 +493,7 @@ class Uv5rDriver(
                     address = address,
                     size = Uv5rProtocol.AUX_DROPPED_BLOCK_SIZE,
                     firstCommand = false,
+                    tolerantAck = tolerantAck,
                 )
                 block.copyInto(image, destinationOffset = offset)
                 offset += block.size
@@ -482,6 +505,7 @@ class Uv5rDriver(
                     address = address,
                     size = Uv5rProtocol.AUX_BLOCK_SIZE,
                     firstCommand = false,
+                    tolerantAck = tolerantAck,
                 )
                 block.copyInto(image, destinationOffset = offset)
                 offset += block.size
@@ -499,20 +523,36 @@ class Uv5rDriver(
         address: Int,
         size: Int,
         firstCommand: Boolean,
+        tolerantAck: Boolean = false,
     ): ByteArray {
         val blockName = String.format(Locale.ROOT, "block 0x%04X", address)
         stream.write(Uv5rProtocol.readBlockCommand(address, size))
 
-        if (!firstCommand) {
-            val ack = stream.readExact(1, blockTimeoutMs, "ACK for $blockName")
-            if (ack[0] != ACK) {
+        val headerBytes = if (tolerantAck) {
+            var first = stream.readExact(1, blockTimeoutMs, "response for $blockName")[0]
+            var leadingAcks = 0
+            while (first == ACK && leadingAcks < 2) {
+                first = stream.readExact(1, blockTimeoutMs, "header for $blockName")[0]
+                leadingAcks++
+            }
+            if (first != 'X'.code.toByte()) {
                 throw RadioException(
-                    "Radio rejected $blockName: expected ACK 0x06, got 0x${hexByte(ack[0])}.",
+                    "Unexpected response for $blockName: expected header 0x58, got 0x${hexByte(first)}.",
                 )
             }
+            val remainder = stream.readExact(3, blockTimeoutMs, "header for $blockName")
+            byteArrayOf(first) + remainder
+        } else {
+            if (!firstCommand) {
+                val ack = stream.readExact(1, blockTimeoutMs, "ACK for $blockName")
+                if (ack[0] != ACK) {
+                    throw RadioException(
+                        "Radio rejected $blockName: expected ACK 0x06, got 0x${hexByte(ack[0])}.",
+                    )
+                }
+            }
+            stream.readExact(4, blockTimeoutMs, "header for $blockName")
         }
-
-        val headerBytes = stream.readExact(4, blockTimeoutMs, "header for $blockName")
         val header = try {
             Uv5rProtocol.parseBlockHeader(headerBytes)
         } catch (error: IllegalArgumentException) {

@@ -29,7 +29,7 @@ class Uv5rWriteTest {
         assertEquals(fixture.sha256Hex(), verified.sha256)
         assertTrue(radio.opened)
         assertTrue(radio.closed)
-        assertEquals(2, radio.openCount)
+        assertEquals(1, radio.openCount)
         assertEquals(402, radio.writes.size)
 
         val addresses = radio.writes.map { it.address }
@@ -98,6 +98,20 @@ class Uv5rWriteTest {
         assertArrayEquals(fixture, verified.bytes)
         assertEquals("HN5RV011", verified.identity.firmwareLabel)
         assertEquals(402, radio.writes.size)
+        assertTrue(radio.closed)
+    }
+
+    @Test
+    fun `verifies when radio omits ack before read-back blocks`() {
+        val fixture = loadFixture()
+        val radio = FakeWritableUv5rTransport(
+            initialImage = fixture.copyOf(),
+            ackBeforeVerificationRead = false,
+        )
+
+        val verified = driver().write(radio, imageFor(fixture))
+
+        assertArrayEquals(fixture, verified.bytes)
         assertTrue(radio.closed)
     }
 
@@ -228,8 +242,8 @@ class Uv5rWriteTest {
     }
 
     private fun driver(): Uv5rDriver = Uv5rDriver(
-        identTimeoutMs = 5,
-        blockTimeoutMs = 5,
+        identTimeoutMs = 50,
+        blockTimeoutMs = 50,
         magicByteDelayMs = 0,
         magicRetryDelayMs = 0,
         postBlockDelayMs = 0,
@@ -277,6 +291,7 @@ class Uv5rWriteTest {
         initialImage: ByteArray,
         private val acceptedMagic: ByteArray = Uv5rProtocol.IDENT_MAGICS[0],
         private val droppedByte: Boolean = false,
+        private val ackBeforeVerificationRead: Boolean = true,
         private val rejectWriteAddress: Int? = null,
         private val corruptReadBackAtImageOffset: Int? = null,
     ) : SerialTransport {
@@ -364,7 +379,8 @@ class Uv5rWriteTest {
         private fun handleReadCommand(bytes: ByteArray) {
             val address = ((bytes[1].toInt() and 0xFF) shl 8) or (bytes[2].toInt() and 0xFF)
             val size = bytes[3].toInt() and 0xFF
-            if (!firstCommand) {
+            val verificationRead = writes.isNotEmpty()
+            if (!firstCommand && (ackBeforeVerificationRead || !verificationRead)) {
                 queued.addLast(ACK)
             }
             var data = memoryAt(address, size)
