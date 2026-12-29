@@ -25,6 +25,7 @@ needing a desktop computer.
 - [ ] Display and edit channel and radio settings.
 - [ ] Write a validated configuration back to the radio with clear safety steps.
 - [ ] Save and restore portable configuration backups.
+- [ ] Import and export CHIRP-compatible CSV channel files.
 - [ ] Support common cable chipsets without root access.
 
 ### Out of Scope
@@ -39,6 +40,8 @@ Android USB Host can enumerate and communicate with USB serial devices. The
 `usb-serial-for-android` project provides drivers for common FTDI, CH34x,
 CP210x, PL2303, and CDC devices. CHIRP is an open-source reference for both
 radio families, but firmware and cable differences require real-device tests.
+Ham Config will use CHIRP's CSV memory format for portable interchange; radio
+image files remain model-specific backups.
 
 ## Constraints
 
