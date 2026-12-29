@@ -26,6 +26,8 @@
 - [ ] **CONFIG-03**: User can save a local backup before editing or writing.
 - [ ] **CONFIG-04**: User can restore a saved backup to the same compatible radio model.
 - [ ] **CONFIG-05**: App validates frequencies, tones, power, bandwidth, and model limits before writing.
+- [ ] **CONFIG-06**: User can import CHIRP-compatible CSV memory files using CHIRP's header and field conventions.
+- [ ] **CONFIG-07**: User can export edited memory channels as CHIRP-compatible CSV files.
 
 ### Safety and Usability
 
@@ -36,7 +38,7 @@
 
 ## v2 Requirements
 
-- **V2-01**: Import/export common CHIRP formats.
+- **V2-01**: Preserve and exchange model-specific CHIRP settings beyond the portable CSV fields.
 - **V2-02**: Support additional radios through a pluggable driver catalog.
 - **V2-03**: Optional encrypted cloud backup.
 
@@ -54,10 +56,10 @@
 |-------------------|-------|--------|
 | USB-01–04 | Phase 1 | Pending |
 | RADIO-01–04 | Phases 2–3 | Pending |
-| CONFIG-01–05 | Phase 4 | Pending |
+| CONFIG-01–07 | Phase 4 | Pending |
 | SAFE-01–04 | Phase 5 | Pending |
 
-**Coverage:** 17 v1 requirements; all mapped to phases.
+**Coverage:** 19 v1 requirements; all mapped to phases.
 
 ---
 *Requirements defined: 2026-12-29*
