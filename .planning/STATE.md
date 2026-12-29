@@ -19,23 +19,32 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Physical UV-5R read validated on a Redmi Note 9S with CH340 cable: firmware
   `HN5RV011`, 6472-byte image saved, SHA-256
   `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`.
-- Phase 2 UV-5R write path implemented: requires a backup read in the same
-  session, explicit confirmation, matching identity/firmware/auxiliary memory,
-  CHIRP write ranges, progress reporting, and read-back verification after
-  reconnecting the transport.
+- Phase 2 UV-5R write path implemented and physical-hardware validated:
+  requires a backup read in the same session, explicit confirmation, matching
+  identity/firmware/auxiliary memory, CHIRP write ranges, progress reporting,
+  and read-back verification in the active clone session.
+- Physical UV-5R write validated on a Redmi Note 9S with CH340 cable: fresh
+  backup SHA-256 `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`
+  was written in 402 blocks, verified by read-back, and a follow-up read
+  produced the same checksum.
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
   and dropped-byte downloads, HN5RV011 firmware, writes with verification,
   original-firmware write ranges, unsupported firmware rejection, mismatches,
-  timeouts, backup saving, and serial buffering.
-- Physical UV-5R write validation is pending.
+  timeouts, backup saving, and serial buffering (42 tests).
 
 ## Next Actions
 
-1. Install the debug build and validate a physical UV-5R write against the
-   known-good backup, recording the hardware test report.
-2. Start Phase 3 Retevis RT-85 support after UV-5R read/write behavior is
-   proven.
-3. Track remaining USB cable-chipset validation in issue #7.
+1. Start Phase 3 Retevis RT-85 read support using CHIRP and hardware captures.
+2. Track remaining USB cable-chipset validation in issue #7.
+3. Refine firmware base-type classification and continue Phase 4 editor work.
+
+## Open Follow-ups
+
+- `HN5RV011` is accepted as a UV-5R variant, but `HN5RV01` is also listed as a
+  UV-82X3 marker in CHIRP. Track stricter multi-model classification before
+  broadening driver matching.
+- Phase 5 still covers release documentation, licensing, offline checklist,
+  and broader workflow polish.
 
 ## Key Risks
 
@@ -47,4 +56,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-29 after implementing UV-5R write support*
+*Last updated: 2026-12-29 after physical UV-5R write validation*

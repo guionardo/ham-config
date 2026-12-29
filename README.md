@@ -32,11 +32,13 @@ complete image, identifies the firmware, and saves a local backup with SHA-256
 metadata. A physical UV-5R with `HN5RV011` firmware was read successfully over
 a CH340 cable.
 
-UV-5R write support is also implemented: writing requires a backup read in the
-same session, an explicit confirmation warning, matching identity, firmware,
-and auxiliary memory checks, progress reporting, and read-back verification.
-Physical write validation is the next hardware step. See [`AGENTS.md`](AGENTS.md)
-and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+UV-5R write support is also implemented and physically validated: writing
+requires a backup read in the same session, an explicit confirmation warning,
+matching identity, firmware, and auxiliary memory checks, progress reporting,
+and read-back verification in the active clone session. A physical UV-5R with
+`HN5RV011` firmware was written from a fresh backup and verified; a follow-up
+read matched the original SHA-256. See [`AGENTS.md`](AGENTS.md) and
+[`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

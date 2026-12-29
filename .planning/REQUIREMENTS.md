@@ -16,14 +16,14 @@
 
 - [ ] **RADIO-01**: User can select or confirm Baofeng UV-5R or Retevis RT-85. (UV-5R read path implemented; RT-85 pending.)
 - [ ] **RADIO-02**: App reads a complete radio image and identifies the radio/firmware when available. (UV-5R read validated on physical hardware with `HN5RV011` firmware; RT-85 pending.)
-- [ ] **RADIO-03**: App writes a validated image back to the matching radio model. (UV-5R write path implemented with compatibility checks and read-back verification; physical hardware validation pending.)
-- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R read and write paths reject unsupported firmware and mismatched radio images; RT-85 pending.)
+- [ ] **RADIO-03**: App writes a validated image back to the matching radio model. (UV-5R write validated on physical hardware with compatibility checks and read-back verification; RT-85 pending.)
+- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R read/write hardware-validated; rejects unsupported firmware and mismatched radio images; RT-85 pending.)
 
 ### Configuration
 
 - [ ] **CONFIG-01**: User can view and edit supported memory-channel fields.
 - [ ] **CONFIG-02**: User can view and edit supported radio/menu settings.
-- [ ] **CONFIG-03**: User can save a local backup before editing or writing. (Complete image backup and metadata sidecar implemented and physically validated for UV-5R read; editing/write flow pending.)
+- [ ] **CONFIG-03**: User can save a local backup before editing or writing. (Complete image backup with metadata sidecar and backup-before-write flow implemented and physically validated for UV-5R; editor pending.)
 - [ ] **CONFIG-04**: User can restore a saved backup to the same compatible radio model.
 - [ ] **CONFIG-05**: App validates frequencies, tones, power, bandwidth, and model limits before writing.
 - [ ] **CONFIG-06**: User can import CHIRP-compatible CSV memory files using CHIRP's header and field conventions.
@@ -31,8 +31,8 @@
 
 ### Safety and Usability
 
-- [ ] **SAFE-01**: App warns that writing can overwrite the radio and requires explicit confirmation. (UV-5R write confirmation implemented; physical validation pending.)
-- [ ] **SAFE-02**: App shows progress and does not claim success until the write completes and can be verified. (UV-5R progress and read-back verification implemented; physical validation pending.)
+- [x] **SAFE-01**: App warns that writing can overwrite the radio and requires explicit confirmation. (UV-5R write confirmation validated on physical hardware.)
+- [x] **SAFE-02**: App shows progress and does not claim success until the write completes and can be verified. (UV-5R progress and read-back verification validated on physical hardware.)
 - [ ] **SAFE-03**: App supports offline use after installation.
 - [ ] **SAFE-04**: App documents supported cables, connection steps, and known firmware limitations.
 
@@ -55,9 +55,9 @@
 | Requirement Group | Phase | Status |
 |-------------------|-------|--------|
 | USB-01–04 | Phase 1 | Complete for CH340; other chipsets tracked in #7 |
-| RADIO-01–04 | Phases 2–3 | UV-5R read and backup hardware-validated; write path implemented, hardware validation and RT-85 pending |
-| CONFIG-01–07 | Phase 4 | Pending |
-| SAFE-01–04 | Phase 5 | Pending |
+| RADIO-01–04 | Phases 2–3 | UV-5R read/write hardware-validated; RT-85 pending |
+| CONFIG-01–07 | Phase 4 | Backup-before-write validated for UV-5R; editor, CSV, and restore pending |
+| SAFE-01–04 | Phase 5 | SAFE-01/02 hardware-validated for UV-5R; offline/release documentation pending |
 
 **Coverage:** 19 v1 requirements; all mapped to phases.
 

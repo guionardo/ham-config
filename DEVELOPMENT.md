@@ -100,8 +100,9 @@ port and must also remain connected to a computer.
    files directory under `backups/`.
 10. To write, keep the radio connected, use **Write backup to radio…**, read the
     warning carefully, and confirm. The app refuses mismatched radios or images
-    and verifies the written image by reading it back; keep the radio connected
-    until verification finishes.
+    and verifies the written image by reading it back in the clone session;
+    keep the radio connected until verification finishes. The UV-5R write path
+    was validated on a physical UV-5R with `HN5RV011` firmware.
 
 Command-line checks:
 
