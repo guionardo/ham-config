@@ -26,11 +26,12 @@ transport abstraction with deterministic unit tests. The CH340 cable path and
 loopback test were validated on a physical Android device; remaining cable
 chipsets are tracked in the hardware validation matrix.
 
-Phase 2 read support is implemented for the Baofeng UV-5R: the driver performs
-the clone-mode handshake, reads and validates the complete image, identifies
-the firmware, and saves a local backup with SHA-256 metadata. Radio writes are
-not enabled yet. See [`AGENTS.md`](AGENTS.md) and
-[`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+Phase 2 read support is implemented and physically validated for the Baofeng
+UV-5R: the driver performs the clone-mode handshake, reads and validates the
+complete image, identifies the firmware, and saves a local backup with SHA-256
+metadata. A physical UV-5R with `HN5RV011` firmware was read successfully over
+a CH340 cable. Radio writes are not enabled yet. See [`AGENTS.md`](AGENTS.md)
+and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

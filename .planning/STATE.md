@@ -16,21 +16,22 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Phase 2 UV-5R read path implemented: clone handshake, firmware probe with
   dropped-byte workaround, complete 0x1948-byte image download, firmware/model
   validation, and local backup plus metadata with SHA-256.
+- Physical UV-5R read validated on a Redmi Note 9S with CH340 cable: firmware
+  `HN5RV011`, 6472-byte image saved, SHA-256
+  `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`.
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
-  and dropped-byte downloads, unsupported firmware rejection, timeouts, backup
-  saving, and serial buffering.
+  and dropped-byte downloads, HN5RV011 firmware, unsupported firmware rejection,
+  timeouts, backup saving, and serial buffering.
 - No radio writes are enabled yet; only safe read and backup operations are
   exposed in the UI.
 
 ## Next Actions
 
-1. Install the debug build on the Android device and validate a physical UV-5R
-   read (record model, firmware, cable, and backup checksum in a hardware test
-   report).
-2. Implement and validate UV-5R write support only after a known-good backup
-   and explicit confirmation workflow exists.
-3. Start Phase 3 Retevis RT-85 support after UV-5R read/write behavior is
+1. Implement UV-5R write support with explicit backup/confirmation gates, then
+   validate on physical hardware against the known-good backup.
+2. Start Phase 3 Retevis RT-85 support after UV-5R read/write behavior is
    proven.
+3. Track remaining USB cable-chipset validation in issue #7.
 
 ## Key Risks
 
@@ -42,4 +43,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-29 after implementing UV-5R read and backup pipeline*
+*Last updated: 2026-12-29 after physical UV-5R read validation*

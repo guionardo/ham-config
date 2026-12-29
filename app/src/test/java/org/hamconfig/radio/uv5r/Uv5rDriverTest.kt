@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -97,6 +98,22 @@ class Uv5rDriverTest {
         assertEquals("AA 42 46 42 32 33 31 DD", image.identity.identHex)
         assertEquals("Ver  BFB231", image.identity.firmwareLabel)
         assertEquals(true, image.identity.isOriginalFirmware)
+    }
+
+    @Test
+    fun `accepts HN5RV011 firmware variant`() {
+        val fixture = loadFixture().copyOf()
+        val firmware = ByteArray(14) { 0xFF.toByte() }
+        "HN5RV011".encodeToByteArray().copyInto(firmware)
+        firmware.copyInto(fixture, destinationOffset = 0x1838)
+        val transport = FakeUv5rTransport(fixture)
+
+        val image = driver().read(transport)
+
+        assertArrayEquals(fixture, image.bytes)
+        assertEquals("HN5RV011", image.identity.firmwareLabel)
+        assertEquals("N5RV", image.identity.baseType)
+        assertNull(image.identity.isOriginalFirmware)
     }
 
     @Test
