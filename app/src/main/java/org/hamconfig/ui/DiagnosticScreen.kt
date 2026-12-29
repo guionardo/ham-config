@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.hamconfig.R
+import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.usb.UsbDeviceSummary
 
@@ -47,6 +48,7 @@ fun DiagnosticScreen(
     onRequestPermission: (Int) -> Unit,
     onCheckTransport: () -> Unit,
     onLoopbackTest: () -> Unit,
+    onReadRadio: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -127,7 +129,12 @@ fun DiagnosticScreen(
                     onRequestPermission = { onRequestPermission(selected.deviceId) },
                     onCheckTransport = onCheckTransport,
                     onLoopbackTest = onLoopbackTest,
+                    onReadRadio = onReadRadio,
                 )
+            }
+
+            state.lastBackup?.let { backup ->
+                BackupCard(backup)
             }
         }
     }
@@ -241,6 +248,7 @@ private fun SelectedDeviceCard(
     onRequestPermission: () -> Unit,
     onCheckTransport: () -> Unit,
     onLoopbackTest: () -> Unit,
+    onReadRadio: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -315,6 +323,74 @@ private fun SelectedDeviceCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            Text(
+                text = stringResource(R.string.section_radio),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Button(
+                onClick = onReadRadio,
+                enabled = transportEnabled,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.action_read_radio))
+            }
+            if (device.hasPermission && device.driverName != null) {
+                Text(
+                    text = stringResource(R.string.radio_read_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupCard(backup: BackupSummary) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.section_last_backup),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_model),
+                value = backup.modelName,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_firmware),
+                value = backup.firmwareLabel,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_firmware_type),
+                value = backup.baseType,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_size),
+                value = stringResource(R.string.bytes_value, backup.size),
+            )
+            InfoRow(
+                label = stringResource(R.string.info_sha256),
+                value = backup.sha256,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_image_file),
+                value = backup.imageFileName,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_metadata_file),
+                value = backup.metadataFileName,
+            )
+            InfoRow(
+                label = stringResource(R.string.info_backup_folder),
+                value = backup.directoryPath,
+            )
         }
     }
 }

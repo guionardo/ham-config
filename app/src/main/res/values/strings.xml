@@ -8,11 +8,14 @@
     <string name="action_grant_permission">Grant USB permission</string>
     <string name="action_check_transport">Check transport (open / close)</string>
     <string name="action_loopback">Loopback test</string>
+    <string name="action_read_radio">Read radio and save backup</string>
     <string name="action_retry">Retry</string>
 
     <string name="section_devices">USB devices (%1$d)</string>
     <string name="section_selected">Selected device</string>
     <string name="section_transport">Transport</string>
+    <string name="section_radio">Baofeng UV-5R</string>
+    <string name="section_last_backup">Last saved backup</string>
 
     <string name="no_devices">No USB devices detected. Connect a programming cable through an OTG adapter and tap Refresh.</string>
     <string name="select_device_hint">Select a device to inspect it.</string>
@@ -30,10 +33,20 @@
     <string name="info_permission">Permission</string>
     <string name="info_interface">Interface</string>
     <string name="info_endpoints">Endpoints</string>
+    <string name="info_model">Model</string>
+    <string name="info_firmware">Firmware</string>
+    <string name="info_firmware_type">Firmware type</string>
+    <string name="info_size">Image size</string>
+    <string name="info_sha256">SHA-256</string>
+    <string name="info_image_file">Image file</string>
+    <string name="info_metadata_file">Metadata</string>
+    <string name="info_backup_folder">Backup folder</string>
     <string name="value_not_available">—</string>
     <string name="value_none">None</string>
+    <string name="bytes_value">%1$d bytes</string>
 
     <string name="loopback_hint">For the loopback test, disconnect the radio and short the TX and RX pins on the cable\'s radio plug, then retry. Do not run it with a radio connected.</string>
+    <string name="radio_read_hint">Switch the radio on, connect it to the programming cable, select a working channel, then read. The app identifies the firmware and saves a complete backup; it does not write to the radio.</string>
     <string name="transport_idle">No transport check performed yet. Grant USB permission, then open the port.</string>
 
     <string name="msg_waiting_permission">Waiting for USB permission…</string>
@@ -50,5 +63,8 @@
     <string name="msg_loopback_mismatch">Loopback mismatch: expected %1$s, received %2$s.</string>
     <string name="msg_loopback_no_response">No loopback response. Disconnect the radio, short TX and RX on the cable\'s radio plug, and retry.</string>
     <string name="msg_loopback_failed">Transport test failed: %1$s</string>
+    <string name="msg_radio_reading">Reading Baofeng UV-5R image…</string>
+    <string name="msg_radio_read_ok">Backup saved for %1$s (%2$s), %3$d bytes, SHA-256 %4$s.</string>
+    <string name="msg_radio_read_failed">Radio read failed: %1$s</string>
     <string name="msg_list_failed">Could not enumerate USB devices: %1$s</string>
 </resources>

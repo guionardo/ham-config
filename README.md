@@ -16,15 +16,21 @@ Ham Config uses CHIRP-compatible CSV for portable channel import/export. Radio
 image backups remain specific to the radio model and firmware.
 
 The initial implementation uses Kotlin, Jetpack Compose, Android API 26+, and a
-single `app` module. Phase 1 focuses on USB discovery, permission handling, and
-serial transport diagnostics before radio protocols are added.
+single `app` module.
 
 ## Project status
 
-Phase 1 implementation has started: a single `app` module with a Compose USB
+Phase 1 USB transport is complete: the single `app` module has a Compose USB
 diagnostics screen, USB device enumeration and permission flow, and a serial
-transport abstraction with deterministic unit tests. See
-[`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+transport abstraction with deterministic unit tests. The CH340 cable path and
+loopback test were validated on a physical Android device; remaining cable
+chipsets are tracked in the hardware validation matrix.
+
+Phase 2 read support is implemented for the Baofeng UV-5R: the driver performs
+the clone-mode handshake, reads and validates the complete image, identifies
+the firmware, and saves a local backup with SHA-256 metadata. Radio writes are
+not enabled yet. See [`AGENTS.md`](AGENTS.md) and
+[`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

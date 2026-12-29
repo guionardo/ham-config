@@ -7,23 +7,23 @@
 
 ### USB Connection
 
-- [ ] **USB-01**: User can see when a USB programming cable is connected.
-- [ ] **USB-02**: App requests and retains Android USB permission for the selected cable.
-- [ ] **USB-03**: App communicates with common FTDI, CH34x, CP210x, PL2303, and CDC serial cables.
-- [ ] **USB-04**: App reports actionable connection and transport errors without silently retrying writes.
+- [x] **USB-01**: User can see when a USB programming cable is connected.
+- [x] **USB-02**: App requests and retains Android USB permission for the selected cable.
+- [ ] **USB-03**: App communicates with common FTDI, CH34x, CP210x, PL2303, and CDC serial cables. (CH340 validated; remaining chipsets tracked in #7.)
+- [x] **USB-04**: App reports actionable connection and transport errors without silently retrying writes.
 
 ### Radio Support
 
-- [ ] **RADIO-01**: User can select or confirm Baofeng UV-5R or Retevis RT-85.
-- [ ] **RADIO-02**: App reads a complete radio image and identifies the radio/firmware when available.
+- [ ] **RADIO-01**: User can select or confirm Baofeng UV-5R or Retevis RT-85. (UV-5R read path implemented; RT-85 pending.)
+- [ ] **RADIO-02**: App reads a complete radio image and identifies the radio/firmware when available. (UV-5R implemented and covered by deterministic tests; physical radio read validation pending.)
 - [ ] **RADIO-03**: App writes a validated image back to the matching radio model.
-- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images.
+- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R read path rejects unsupported firmware; write compatibility checks pending.)
 
 ### Configuration
 
 - [ ] **CONFIG-01**: User can view and edit supported memory-channel fields.
 - [ ] **CONFIG-02**: User can view and edit supported radio/menu settings.
-- [ ] **CONFIG-03**: User can save a local backup before editing or writing.
+- [ ] **CONFIG-03**: User can save a local backup before editing or writing. (Complete image backup and metadata sidecar implemented for UV-5R read.)
 - [ ] **CONFIG-04**: User can restore a saved backup to the same compatible radio model.
 - [ ] **CONFIG-05**: App validates frequencies, tones, power, bandwidth, and model limits before writing.
 - [ ] **CONFIG-06**: User can import CHIRP-compatible CSV memory files using CHIRP's header and field conventions.
@@ -54,8 +54,8 @@
 
 | Requirement Group | Phase | Status |
 |-------------------|-------|--------|
-| USB-01–04 | Phase 1 | Pending |
-| RADIO-01–04 | Phases 2–3 | Pending |
+| USB-01–04 | Phase 1 | Complete for CH340; other chipsets tracked in #7 |
+| RADIO-01–04 | Phases 2–3 | UV-5R read and backup implemented; hardware read validation and writes pending |
 | CONFIG-01–07 | Phase 4 | Pending |
 | SAFE-01–04 | Phase 5 | Pending |
 

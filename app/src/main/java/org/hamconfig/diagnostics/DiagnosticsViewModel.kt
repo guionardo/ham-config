@@ -19,13 +19,27 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hamconfig.R
+import org.hamconfig.radio.RadioBackupStore
+import org.hamconfig.radio.uv5r.Uv5rDriver
 import org.hamconfig.transport.ProbeOutcome
 import org.hamconfig.transport.TransportProbe
 import org.hamconfig.transport.UsbSerialTransport
 import org.hamconfig.usb.UsbDeviceLister
 import org.hamconfig.usb.UsbDeviceSummary
 import org.hamconfig.usb.usbDeviceExtra
+import java.io.File
 import java.io.IOException
+
+data class BackupSummary(
+    val modelName: String,
+    val firmwareLabel: String,
+    val baseType: String,
+    val size: Int,
+    val sha256: String,
+    val imageFileName: String,
+    val metadataFileName: String,
+    val directoryPath: String,
+)
 
 data class DiagnosticUiState(
     val devices: List<UsbDeviceSummary> = emptyList(),
@@ -33,6 +47,7 @@ data class DiagnosticUiState(
     val busy: Boolean = false,
     val statusMessage: String? = null,
     val statusIsError: Boolean = false,
+    val lastBackup: BackupSummary? = null,
 ) {
     val selectedDevice: UsbDeviceSummary?
         get() = devices.firstOrNull { it.deviceId == selectedDeviceId }
@@ -43,6 +58,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val usbManager = app.getSystemService(Context.USB_SERVICE) as UsbManager
     private val deviceLister = UsbDeviceLister(usbManager)
     private val transportProbe = TransportProbe()
+    private val uv5rDriver = Uv5rDriver()
+    private val backupStore by lazy {
+        val baseDirectory = app.getExternalFilesDir(null) ?: app.filesDir
+        RadioBackupStore(File(baseDirectory, BACKUP_DIRECTORY))
+    }
 
     private val _uiState = MutableStateFlow(DiagnosticUiState())
     val uiState: StateFlow<DiagnosticUiState> = _uiState.asStateFlow()
@@ -245,6 +265,66 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun readRadioAndSaveBackup() {
+        val device = selectedDeviceReadyForTransport() ?: return
+        if (_uiState.value.busy) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    statusMessage = app.getString(R.string.msg_radio_reading),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val port = deviceLister.findPort(device.deviceId)
+                        ?: throw IOException(app.getString(R.string.msg_no_port))
+                    val image = uv5rDriver.read(UsbSerialTransport(port, usbManager))
+                    val saved = backupStore.save(image)
+                    BackupSummary(
+                        modelName = image.identity.model.displayName,
+                        firmwareLabel = image.identity.firmwareLabel,
+                        baseType = image.identity.baseType,
+                        size = image.size,
+                        sha256 = saved.sha256,
+                        imageFileName = saved.imageFile.name,
+                        metadataFileName = saved.metadataFile.name,
+                        directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
+                    )
+                }
+            }
+            result.onSuccess { summary ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_radio_read_ok,
+                            summary.modelName,
+                            summary.firmwareLabel,
+                            summary.size,
+                            summary.sha256,
+                        ),
+                        statusIsError = false,
+                        lastBackup = summary,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_radio_read_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
     private fun selectedDeviceReadyForTransport(): UsbDeviceSummary? {
         val device = _uiState.value.selectedDevice ?: return null
         if (!device.hasPermission) {
@@ -286,5 +366,6 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         const val ACTION_USB_PERMISSION = "org.hamconfig.action.USB_PERMISSION"
+        private const val BACKUP_DIRECTORY = "backups"
     }
 }

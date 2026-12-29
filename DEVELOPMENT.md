@@ -5,11 +5,14 @@ development.
 
 ## Current repository state
 
-Phase 1 provides the Android app shell and USB diagnostics screen. The project
-is a single `app` module using Kotlin, Jetpack Compose, and a minimum Android
-version of API 26. Gradle wrapper files are committed, so no separate Gradle
-installation is required. You do need JDK 17 or newer (with `javac`) and the
-Android SDK platform, build tools, and platform tools.
+Phase 1 provides the Android app shell and USB diagnostics screen. Phase 2 adds
+Baofeng UV-5R read support: the complete radio image is downloaded, validated,
+identified by firmware, and saved as a local backup. Radio writes are not
+enabled yet. The project is a single `app` module using Kotlin, Jetpack
+Compose, and a minimum Android version of API 26. Gradle wrapper files are
+committed, so no separate Gradle installation is required. You do need JDK 17
+or newer (with `javac`) and the Android SDK platform, build tools, and platform
+tools.
 
 ## Install the tools
 
@@ -89,6 +92,10 @@ port and must also remain connected to a computer.
 7. Use **Check transport** to open and close the serial port.
 8. To verify TX/RX, disconnect the radio, short the cable plug's TX and RX pins,
    and run **Loopback test**.
+9. To back up a radio, disconnect the loopback jumper, connect the radio to the
+   cable, switch it on, select a working channel, and use **Read radio and save
+   backup**. The backup image and metadata are stored in the app's external
+   files directory under `backups/`.
 
 Command-line checks:
 

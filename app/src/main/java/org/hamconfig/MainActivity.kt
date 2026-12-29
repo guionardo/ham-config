@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
                     onRequestPermission = viewModel::requestPermission,
                     onCheckTransport = viewModel::checkTransport,
                     onLoopbackTest = viewModel::runLoopbackTest,
+                    onReadRadio = viewModel::readRadioAndSaveBackup,
                 )
             }
         }
