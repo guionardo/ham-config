@@ -5,7 +5,7 @@
 See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 **Core value:** A radio operator can safely back up, inspect, edit, and restore a radio without needing a desktop computer.
-**Current focus:** Phase 3 — Retevis RT-85 support
+**Current focus:** Next hardware target — Baofeng UV-S9
 
 ## Current Position
 
@@ -33,22 +33,32 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   of other UV88-family fingerprints (UV99/UV78/UV29/UV98) and cross-model
   images. The diagnostics UI now lets the user select Baofeng UV-5R or Retevis
   RT-85 before reading; writes dispatch from the backup's model.
-- Physical RT-85 hardware validation has not been performed yet and is tracked
-  in issue #3 with `needs-hardware`.
+- Physical RT-85 read validated on a Redmi Note 9S with CH340 cable: UV88
+  handshake, 8864-byte image (`0x22A0`) saved, initial SHA-256
+  `ef7924582cd9f874094d193bc2867092f76bfe2a7274c604760f2d1e9673f113`.
+- Physical RT-85 write validated: 255 writable blocks were sent with the
+  protected range skipped, the transport was reopened and read-back
+  verification passed, and a follow-up read produced the same image and
+  SHA-256 `8679e6733d06561ae6a9e8d5035585c850fb747232b9e4c22cc3265d75fffc80`.
+- Hardware observations incorporated into the RT-85 driver: stale exit ACKs
+  may remain in the cable buffer before the next handshake, the radio needs a
+  transport reopen and retry window before read-back, and the radio sets
+  reserved work-mode bit `0x20` at image offset `0x1140` when leaving write
+  mode (verification tolerates only that bit).
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
   and dropped-byte downloads, HN5RV011 firmware, UV-5R writes with verification,
   original-firmware write ranges, unsupported firmware rejection, mismatches,
-  timeouts, RT-85 framing/checksum/protocol tags, RT-85 write ranges and
-  read-back verification, backup saving, and serial buffering (60 tests).
+  timeouts, RT-85 framing/checksum/protocol tags, RT-85 write ranges, read-back
+  retries and volatile-bit tolerance, backup saving, and serial buffering
+  (63 tests).
 
 ## Next Actions
 
-1. Validate the implemented RT-85 read/write flow on physical RT-85 hardware
-   with a known-good backup and record the hardware test report.
-2. Add Baofeng UV-S9 support using the available physical unit, starting with
+1. Add Baofeng UV-S9 support using the available physical unit, starting with
    its ident/firmware capture and CHIRP protocol comparison (issue #11).
-3. Track remaining USB cable-chipset validation in issue #7.
-4. Refine firmware base-type classification and continue Phase 4 editor work.
+2. Track remaining USB cable-chipset validation in issue #7.
+3. Refine firmware base-type classification around #10 and continue Phase 4
+   editor work.
 
 ## Open Follow-ups
 
@@ -58,9 +68,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   UV-82X3 marker in CHIRP. Track stricter multi-model classification before
   broadening driver matching.
 - Retevis RT-85 shares the UV88 protocol with TYT TH-88; only the UV88
-  fingerprint is accepted, and physical verification is still pending.
-- Baofeng UV-S9 hardware is available for a future Phase 3 extension; capture
-  its ident/firmware before choosing the protocol driver.
+  fingerprint is accepted. The RT-85 sets reserved work-mode bit `0x20` at
+  offset `0x1140` after writes; verification tolerates only that observed bit.
+- Baofeng UV-S9 hardware is available for the next extension; capture its
+  ident/firmware before choosing the protocol driver.
 - Phase 5 still covers release documentation, licensing, offline checklist,
   and broader workflow polish.
 
@@ -75,4 +86,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-29 after implementing RT-85 read/write support*
+*Last updated: 2026-12-29 after physical RT-85 read/write validation*

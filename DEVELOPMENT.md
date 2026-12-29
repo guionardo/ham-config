@@ -11,8 +11,8 @@ support using the RT-85/UV88 protocol: the complete radio image is downloaded,
 validated, identified, and saved as a local backup. Writes are enabled only for
 the backup just read in the same session, behind an explicit confirmation and
 matching identity/firmware/auxiliary checks, with progress and read-back
-verification. Physical RT-85 validation is still pending. The project is a
-single `app` module using Kotlin, Jetpack Compose, and a minimum Android version
+verification. Both UV-5R/UV-5RA and RT-85 write flows have been validated on
+physical hardware. The project is a single `app` module using Kotlin, Jetpack Compose, and a minimum Android version
 of API 26. Gradle wrapper files
 are committed, so no separate Gradle installation is required. You do need JDK
 17 or newer (with `javac`) and the Android SDK platform, build tools, and
@@ -106,7 +106,8 @@ port and must also remain connected to a computer.
     and verifies the written image by reading it back in the clone session;
     keep the radio connected until verification finishes. The UV-5R write path
     was validated on a physical UV-5RA with `HN5RV011` firmware (handled by
-    CHIRP as a UV-5R).
+    CHIRP as a UV-5R), and the RT-85 write path was validated on a physical
+    RT-85 with `UV88` firmware.
 
 Command-line checks:
 

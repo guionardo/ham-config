@@ -25,7 +25,8 @@ class Rt85Driver(
     private val identTimeoutMs: Int = 2_000,
     private val blockTimeoutMs: Int = 2_000,
     private val postBlockDelayMs: Long = 2,
-    private val writeVerifyDelayMs: Long = 200,
+    private val writeVerifyDelayMs: Long = 500,
+    private val verificationAttempts: Int = 3,
     private val drainTimeoutMs: Int = 25,
 ) : RadioDriver {
     override val model: RadioModel = RadioModel.RETE_VIS_RT85
@@ -54,6 +55,7 @@ class Rt85Driver(
         try {
             onProgress(RadioWriteProgress(RadioWritePhase.PREPARING))
             transport.open()
+            drainInput(transport)
             val stream = SerialStream(transport)
             var inSession = false
             try {
@@ -108,10 +110,8 @@ class Rt85Driver(
                 val verified = try {
                     stream.write(Rt85Protocol.exitRequest())
                     inSession = false
-                    sleep(writeVerifyDelayMs)
                     stream.clearPending()
-                    drainInput(transport)
-                    verifyWrittenImage(stream, expectedHandshake)
+                    verifyAfterWrite(transport, expectedHandshake)
                 } catch (error: Exception) {
                     val detail = error.message ?: error.javaClass.simpleName
                     throw RadioException(
@@ -120,8 +120,8 @@ class Rt85Driver(
                         error,
                     )
                 }
-                if (!verified.bytes.contentEquals(image.bytes)) {
-                    val mismatch = firstMismatchOffset(image.bytes, verified.bytes)
+                val mismatch = firstSignificantMismatchOffset(image.bytes, verified.bytes)
+                if (mismatch >= 0) {
                     val expected = image.bytes[mismatch].toInt() and 0xFF
                     val actual = verified.bytes[mismatch].toInt() and 0xFF
                     throw RadioException(
@@ -161,6 +161,7 @@ class Rt85Driver(
     }
 
     private fun readOnOpenTransport(transport: SerialTransport): RadioImage {
+        drainInput(transport)
         val stream = SerialStream(transport)
         var inSession = false
         try {
@@ -181,6 +182,30 @@ class Rt85Driver(
             }
             throw error
         }
+    }
+
+    private fun verifyAfterWrite(
+        transport: SerialTransport,
+        expectedHandshake: ByteArray,
+    ): RadioImage {
+        var lastError: Exception? = null
+        val attempts = verificationAttempts.coerceAtLeast(1)
+        for (attempt in 1..attempts) {
+            try {
+                runCatching { transport.close() }
+                sleep(writeVerifyDelayMs)
+                transport.open()
+                drainInput(transport)
+                return verifyWrittenImage(SerialStream(transport), expectedHandshake)
+            } catch (error: Exception) {
+                runCatching { transport.close() }
+                lastError = error
+                if (attempt < attempts) {
+                    sleep(writeVerifyDelayMs)
+                }
+            }
+        }
+        throw lastError ?: RadioException("Read-back verification did not run.")
     }
 
     private fun verifyWrittenImage(
@@ -234,7 +259,8 @@ class Rt85Driver(
             Rt85Protocol.parseHandshakeResponse(response)
         } catch (error: IllegalArgumentException) {
             throw RadioException(
-                "Unexpected handshake response from the radio: ${error.message}.",
+                "Unexpected handshake response from the radio: ${error.message}. " +
+                    "Response (${response.size} bytes): ${Hex.format(response)}",
                 error,
             )
         }
@@ -371,11 +397,17 @@ class Rt85Driver(
         return result
     }
 
-    private fun firstMismatchOffset(expected: ByteArray, actual: ByteArray): Int {
+    private fun firstSignificantMismatchOffset(expected: ByteArray, actual: ByteArray): Int {
         for (index in expected.indices) {
-            if (expected[index] != actual[index]) return index
+            if (expected[index] == actual[index]) continue
+            val ignoredBits = VOLATILE_VERIFY_MASKS[index] ?: 0
+            val difference = (expected[index].toInt() xor actual[index].toInt()) and 0xFF
+            if (ignoredBits != 0 && (difference and ignoredBits.inv() and 0xFF) == 0) {
+                continue
+            }
+            return index
         }
-        return 0
+        return -1
     }
 
     private fun drainInput(transport: SerialTransport) {
@@ -399,5 +431,9 @@ class Rt85Driver(
 
     companion object {
         private const val ACK_SIZE = 7
+
+        // The RT-85 sets reserved work-mode bit 0x20 at 0x1140 when leaving
+        // write mode; tolerate only that observed bit during read-back checks.
+        private val VOLATILE_VERIFY_MASKS = mapOf(0x1140 to 0x20)
     }
 }

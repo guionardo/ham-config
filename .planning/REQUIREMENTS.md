@@ -14,10 +14,10 @@
 
 ### Radio Support
 
-- [ ] **RADIO-01**: User can select or confirm Baofeng UV-5R or Retevis RT-85. (Model selector implemented for UV-5R/UV-5RA and RT-85; RT-85 hardware validation pending.)
-- [ ] **RADIO-02**: App reads a complete radio image and identifies the radio/firmware when available. (UV-5R/UV-5RA read validated on physical hardware with `HN5RV011` firmware; RT-85 read implemented and deterministically tested, hardware validation pending.)
-- [ ] **RADIO-03**: App writes a validated image back to the matching radio model. (UV-5R/UV-5RA write validated on physical hardware; RT-85 write implemented with protected-region handling and read-back verification, hardware validation pending.)
-- [ ] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R/UV-5RA hardware-validated; RT-85 implemented with UV88 fingerprint, checksum, cross-model, and metadata checks; RT-85 hardware validation pending.)
+- [x] **RADIO-01**: User can select or confirm Baofeng UV-5R or Retevis RT-85. (Model selector validated with UV-5R/UV-5RA and RT-85 hardware.)
+- [x] **RADIO-02**: App reads a complete radio image and identifies the radio/firmware when available. (UV-5R/UV-5RA read validated with `HN5RV011`; RT-85 read validated with `UV88` fingerprint and 8864-byte image.)
+- [x] **RADIO-03**: App writes a validated image back to the matching radio model. (UV-5R/UV-5RA and RT-85 writes validated on physical hardware with compatibility checks and read-back verification.)
+- [x] **RADIO-04**: Protocol handling isolates model-specific behavior and rejects incompatible images. (UV-5R/UV-5RA and RT-85 hardware-validated; RT-85 rejects other UV88-family fingerprints, checksums, cross-model images, and metadata mismatches.)
 
 ### Configuration
 
@@ -55,7 +55,7 @@
 | Requirement Group | Phase | Status |
 |-------------------|-------|--------|
 | USB-01–04 | Phase 1 | Complete for CH340; other chipsets tracked in #7 |
-| RADIO-01–04 | Phases 2–3 | UV-5R/UV-5RA read/write hardware-validated; RT-85 read/write implemented, hardware validation pending; UV-S9 planned |
+| RADIO-01–04 | Phases 2–3 | Complete for UV-5R/UV-5RA and RT-85; UV-S9 planned in #11 |
 | CONFIG-01–07 | Phase 4 | Backup-before-write validated for UV-5R; editor, CSV, and restore pending |
 | SAFE-01–04 | Phase 5 | SAFE-01/02 hardware-validated for UV-5R; offline/release documentation pending |
 

@@ -41,12 +41,15 @@ with `HN5RV011` firmware was written from a fresh backup and verified; a
 follow-up read matched the original SHA-256.
 
 Phase 3 Retevis RT-85 read/write support is implemented from CHIRP's `th_uv88`
-protocol and covered by deterministic JVM tests. The diagnostics screen lets
-you select UV-5R or RT-85 before reading, rejects other UV88-family
-fingerprints and cross-model images, skips the RT-85 protected memory range on
-writes, and verifies writes by read-back. Physical RT-85 validation is still
-pending and tracked in issue #3. Baofeng UV-S9 support is planned in issue #11.
-See [`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+protocol and physically validated over a CH340 cable: the diagnostics screen
+lets you select UV-5R or RT-85 before reading, rejects other UV88-family
+fingerprints and cross-model images, reads the complete 8864-byte image, skips
+the RT-85 protected memory range on writes, and verifies writes by reopening
+the transport and reading the image back. A physical RT-85 write completed and
+verified with the same SHA-256 on follow-up read. The driver tolerates the
+RT-85's observed reserved work-mode bit (`0x20` at offset `0x1140`) during
+read-back verification. Baofeng UV-S9 support is planned in issue #11. See
+[`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

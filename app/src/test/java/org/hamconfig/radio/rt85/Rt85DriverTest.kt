@@ -47,6 +47,23 @@ class Rt85DriverTest {
     }
 
     @Test
+    fun `ignores stale exit ack left in transport before handshake`() {
+        val fixture = loadFixture()
+        val handshake = handshakeResponse()
+        val radio = FakeRt85Transport(
+            initialImage = fixture,
+            handshake = handshake,
+            staleExitAckOnOpen = true,
+        )
+
+        val image = driver().read(radio)
+
+        assertArrayEquals(fixture, image.bytes)
+        assertEquals(1, radio.handshakeCount)
+        assertTrue(radio.closed)
+    }
+
+    @Test
     fun `rejects other UV88 protocol family tags`() {
         val fixture = loadFixture()
         val radio = FakeRt85Transport(
@@ -127,7 +144,7 @@ class Rt85DriverTest {
         assertArrayEquals(fixture, verified.bytes)
         assertTrue(radio.opened)
         assertTrue(radio.closed)
-        assertEquals(1, radio.openCount)
+        assertEquals(2, radio.openCount)
         assertEquals(2, radio.handshakeCount)
         assertEquals(255, radio.writes.size)
         assertEquals(277, radio.reads.size)
@@ -153,6 +170,25 @@ class Rt85DriverTest {
         assertEquals(0, writing.first().completedBlocks)
         assertEquals(255, writing.last().completedBlocks)
         assertEquals(255, writing.last().totalBlocks)
+    }
+
+    @Test
+    fun `retries read-back verification when radio is briefly unresponsive`() {
+        val fixture = loadFixture()
+        val handshake = handshakeResponse()
+        val radio = FakeRt85Transport(
+            initialImage = fixture.copyOf(),
+            handshake = handshake,
+            ignoreVerificationIdentAttempts = 1,
+        )
+
+        val verified = driver().write(radio, imageFor(fixture, handshake))
+
+        assertArrayEquals(fixture, verified.bytes)
+        assertEquals(255, radio.writes.size)
+        assertEquals(3, radio.openCount)
+        assertEquals(3, radio.handshakeCount)
+        assertTrue(radio.closed)
     }
 
     @Test
@@ -236,6 +272,25 @@ class Rt85DriverTest {
     }
 
     @Test
+    fun `tolerates radio setting reserved work-mode bit during read-back`() {
+        val fixture = loadFixture().copyOf()
+        fixture[0x1140] = 0x90.toByte()
+        val handshake = handshakeResponse()
+        val radio = FakeRt85Transport(
+            initialImage = fixture.copyOf(),
+            handshake = handshake,
+            setsWorkModeBitAfterWrite = true,
+        )
+
+        val verified = driver().write(radio, imageFor(fixture, handshake))
+
+        assertEquals(0xB0.toByte(), verified.bytes[0x1140])
+        assertEquals(0x90.toByte(), fixture[0x1140])
+        assertEquals(255, radio.writes.size)
+        assertTrue(radio.closed)
+    }
+
+    @Test
     fun `reports refused write block and closes transport`() {
         val fixture = loadFixture()
         val handshake = handshakeResponse()
@@ -278,6 +333,7 @@ class Rt85DriverTest {
         blockTimeoutMs = 50,
         postBlockDelayMs = 0,
         writeVerifyDelayMs = 0,
+        verificationAttempts = 3,
         drainTimeoutMs = 5,
     )
 
@@ -310,9 +366,12 @@ class Rt85DriverTest {
         private val handshake: ByteArray = handshakeResponse(),
         private val respondToIdent: Boolean = true,
         private val timeoutAtAddress: Int? = null,
+        private val staleExitAckOnOpen: Boolean = false,
         private val rejectWriteAddress: Int? = null,
         private val corruptReadBackAtAddress: Int? = null,
         private val corruptChecksumAtAddress: Int? = null,
+        private val ignoreVerificationIdentAttempts: Int = 0,
+        private val setsWorkModeBitAfterWrite: Boolean = false,
     ) : SerialTransport {
         override val description: String = "fake RT-85"
 
@@ -331,6 +390,7 @@ class Rt85DriverTest {
         private val queued = ArrayDeque<Byte>()
         private val receiveBuffer = ArrayDeque<Byte>()
         private var state = State.IDLE
+        private var ignoredVerificationIdents = 0
 
         override fun open() {
             opened = true
@@ -339,6 +399,14 @@ class Rt85DriverTest {
             queued.clear()
             receiveBuffer.clear()
             state = State.IDLE
+            if (staleExitAckOnOpen) {
+                queue(
+                    byteArrayOf(
+                        0xFE.toByte(), 0xFE.toByte(), 0xEF.toByte(), 0xEE.toByte(),
+                        0xE6.toByte(), 0x00, 0xFD.toByte(),
+                    ),
+                )
+            }
         }
 
         override fun write(bytes: ByteArray) {
@@ -403,6 +471,9 @@ class Rt85DriverTest {
                 }
                 0xE5 -> {
                     state = State.IDLE
+                    if (setsWorkModeBitAfterWrite && writes.isNotEmpty()) {
+                        memory[0x1140] = (memory[0x1140].toInt() or 0x20).toByte()
+                    }
                     queue(Rt85Protocol.readyAck())
                 }
                 0xEB -> handleReadBlock(frame)
@@ -412,6 +483,10 @@ class Rt85DriverTest {
 
         private fun handleIdent() {
             handshakeCount++
+            if (writes.isNotEmpty() && ignoredVerificationIdents < ignoreVerificationIdentAttempts) {
+                ignoredVerificationIdents++
+                return
+            }
             if (respondToIdent) {
                 queue(handshake)
             }
