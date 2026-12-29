@@ -40,12 +40,27 @@ request.
 
 ## Commit & Pull Request Guidelines
 
-There is no Git history in this workspace, so no existing commit convention can
-be inferred. Use short, imperative commit subjects (for example,
+Use short, imperative commit subjects (for example,
 `Add initial project structure`) and keep each commit focused. Pull requests
 should explain the change, describe validation performed, link the relevant
 issue when one exists, and include screenshots or other evidence for visible
 behavior changes.
+
+## Issue Tracking
+
+Use GitHub issues to document development and verification:
+
+- Track implementation and documentation tasks with the development task issue
+  template; link them to the relevant phase issue and requirements.
+- Record physical USB cable and radio tests with the hardware test report
+  template. Include device, Android version, cable chipset/VID:PID, radio
+  firmware, backup status, and evidence.
+- Post concise progress comments on phase issues with commits, test commands,
+  hardware results, and remaining work. Keep a phase issue open until its scope
+  and verification are complete.
+- Reference issues in commits and pull requests (`Refs #1`, `Closes #1`).
+- Use the `needs-hardware` label when work is blocked on a physical device or
+  cable, and apply `area:*` labels to show the affected subsystem.
 
 ## Security & Configuration Tips
 
