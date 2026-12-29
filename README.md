@@ -12,6 +12,9 @@ Initial targets:
 The project is configuration-only. Voice, audio, PTT, and live radio operation
 are intentionally out of scope.
 
+Ham Config uses CHIRP-compatible CSV for portable channel import/export. Radio
+image backups remain specific to the radio model and firmware.
+
 ## Project status
 
 Planning is complete and implementation starts with Android USB transport.
