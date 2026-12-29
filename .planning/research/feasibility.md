@@ -10,6 +10,10 @@
 - CHIRP supports both the Baofeng UV-5R family and Retevis RT-85. Its drivers
   are useful protocol references, but they do not eliminate the need for
   hardware validation.
+- CHIRP CSV is the practical portable interchange format for memory channels.
+  Its header and values must remain CHIRP-compatible. Radio `.img` files are
+  model-specific images and should remain driver-specific backups rather than
+  the shared data model.
 - UV-5R firmware generations can have incompatible clone formats. RT-85 users
   also report cable/driver and firmware-specific read failures.
 
