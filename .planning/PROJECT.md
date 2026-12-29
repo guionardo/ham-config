@@ -1,0 +1,59 @@
+# Ham Config
+
+## What This Is
+
+Ham Config is an open-source Android application for configuring amateur radios
+from a phone. It connects through USB OTG to a USB-to-radio programming cable,
+reads and writes configurations, and supports the Baofeng UV-5R and Retevis
+RT-85.
+
+## Core Value
+
+A radio operator can safely back up, inspect, edit, and restore a radio without
+needing a desktop computer.
+
+## Requirements
+
+### Validated
+
+(None yet — hardware testing is required.)
+
+### Active
+
+- [ ] Detect and authorize a supported USB programming cable.
+- [ ] Identify UV-5R and RT-85 radios and read their complete configuration.
+- [ ] Display and edit channel and radio settings.
+- [ ] Write a validated configuration back to the radio with clear safety steps.
+- [ ] Save and restore portable configuration backups.
+- [ ] Support common cable chipsets without root access.
+
+### Out of Scope
+
+- Digital radio, APRS, voice, or live radio control — programming is the core use case.
+- Cloud sync or accounts — local files keep the first release private and simple.
+- iOS support — Android USB Host is the initial platform boundary.
+
+## Context
+
+Android USB Host can enumerate and communicate with USB serial devices. The
+`usb-serial-for-android` project provides drivers for common FTDI, CH34x,
+CP210x, PL2303, and CDC devices. CHIRP is an open-source reference for both
+radio families, but firmware and cable differences require real-device tests.
+
+## Constraints
+
+- **Platform**: Android with USB Host/OTG support — the phone is the USB host.
+- **Hardware**: USB-to-radio programming cable — no Bluetooth dependency in v1.
+- **Safety**: Never write without an explicit confirmation and a recoverable backup.
+- **License**: Open-source — dependency and protocol-license compatibility must be checked.
+
+## Key Decisions
+
+| Decision | Rationale | Outcome |
+|----------|-----------|---------|
+| Android first | Direct USB Host APIs fit the cable workflow | — Pending |
+| Use CHIRP as protocol reference | Both target radios are supported there | — Pending |
+| Local-first backups | Avoid accounts and protect radio configurations | — Pending |
+
+---
+*Last updated: 2026-12-29 after initial project definition*
