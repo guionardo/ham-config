@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import org.hamconfig.R
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.DiagnosticUiState
+import org.hamconfig.radio.RadioModel
 import org.hamconfig.usb.UsbDeviceSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,6 +53,7 @@ fun DiagnosticScreen(
     state: DiagnosticUiState,
     onRefresh: () -> Unit,
     onSelectDevice: (Int) -> Unit,
+    onSelectRadioModel: (RadioModel) -> Unit,
     onRequestPermission: (Int) -> Unit,
     onCheckTransport: () -> Unit,
     onLoopbackTest: () -> Unit,
@@ -152,6 +154,8 @@ fun DiagnosticScreen(
                 SelectedDeviceCard(
                     device = selected,
                     busy = state.busy,
+                    selectedRadioModel = state.selectedRadioModel,
+                    onSelectRadioModel = onSelectRadioModel,
                     onRequestPermission = { onRequestPermission(selected.deviceId) },
                     onCheckTransport = onCheckTransport,
                     onLoopbackTest = onLoopbackTest,
@@ -316,6 +320,8 @@ private fun BadgeLabel(text: String) {
 private fun SelectedDeviceCard(
     device: UsbDeviceSummary,
     busy: Boolean,
+    selectedRadioModel: RadioModel,
+    onSelectRadioModel: (RadioModel) -> Unit,
     onRequestPermission: () -> Unit,
     onCheckTransport: () -> Unit,
     onLoopbackTest: () -> Unit,
@@ -401,6 +407,39 @@ private fun SelectedDeviceCard(
                 text = stringResource(R.string.section_radio),
                 style = MaterialTheme.typography.titleMedium,
             )
+            Text(
+                text = stringResource(R.string.radio_model_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioModel.entries.forEach { model ->
+                    val selectedModel = model == selectedRadioModel
+                    val label: @Composable () -> Unit = {
+                        Text(
+                            text = model.displayName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (selectedModel) {
+                        Button(
+                            onClick = { onSelectRadioModel(model) },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        ) { label() }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onSelectRadioModel(model) },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        ) { label() }
+                    }
+                }
+            }
             Button(
                 onClick = onReadRadio,
                 enabled = transportEnabled,

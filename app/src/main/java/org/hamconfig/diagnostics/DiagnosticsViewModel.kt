@@ -20,9 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hamconfig.R
 import org.hamconfig.radio.RadioBackupStore
+import org.hamconfig.radio.RadioDriver
 import org.hamconfig.radio.RadioImage
+import org.hamconfig.radio.RadioException
+import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.RadioWritePhase
 import org.hamconfig.radio.RadioWriteProgress
+import org.hamconfig.radio.rt85.Rt85Driver
 import org.hamconfig.radio.uv5r.Uv5rDriver
 import org.hamconfig.transport.ProbeOutcome
 import org.hamconfig.transport.TransportProbe
@@ -53,6 +57,7 @@ data class OperationProgress(
 data class DiagnosticUiState(
     val devices: List<UsbDeviceSummary> = emptyList(),
     val selectedDeviceId: Int? = null,
+    val selectedRadioModel: RadioModel = RadioModel.BAOFENG_UV5R,
     val busy: Boolean = false,
     val statusMessage: String? = null,
     val statusIsError: Boolean = false,
@@ -74,6 +79,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val deviceLister = UsbDeviceLister(usbManager)
     private val transportProbe = TransportProbe()
     private val uv5rDriver = Uv5rDriver()
+    private val rt85Driver = Rt85Driver()
+    private val drivers: Map<RadioModel, RadioDriver> = mapOf(
+        RadioModel.BAOFENG_UV5R to uv5rDriver,
+        RadioModel.RETE_VIS_RT85 to rt85Driver,
+    )
     private val backupStore by lazy {
         val baseDirectory = app.getExternalFilesDir(null) ?: app.filesDir
         RadioBackupStore(File(baseDirectory, BACKUP_DIRECTORY))
@@ -143,6 +153,20 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             } else {
                 state.copy(
                     selectedDeviceId = deviceId,
+                    statusMessage = null,
+                    statusIsError = false,
+                )
+            }
+        }
+    }
+
+    fun selectRadioModel(model: RadioModel) {
+        _uiState.update { state ->
+            if (state.busy || state.selectedRadioModel == model) {
+                state
+            } else {
+                state.copy(
+                    selectedRadioModel = model,
                     statusMessage = null,
                     statusIsError = false,
                 )
@@ -284,13 +308,14 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun readRadioAndSaveBackup() {
         val device = selectedDeviceReadyForTransport() ?: return
         if (_uiState.value.busy) return
+        val driver = driverFor(_uiState.value.selectedRadioModel)
 
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     busy = true,
                     progress = null,
-                    statusMessage = app.getString(R.string.msg_radio_reading),
+                    statusMessage = app.getString(R.string.msg_radio_reading, driver.model.displayName),
                     statusIsError = false,
                 )
             }
@@ -298,7 +323,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 runCatching {
                     val port = deviceLister.findPort(device.deviceId)
                         ?: throw IOException(app.getString(R.string.msg_no_port))
-                    val image = uv5rDriver.read(UsbSerialTransport(port, usbManager))
+                    val image = driver.read(
+                        UsbSerialTransport(port, usbManager, driver.baudRate),
+                    )
                     val saved = backupStore.save(image)
                     ReadOutcome(
                         image = image,
@@ -356,6 +383,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         val device = selectedDeviceReadyForTransport() ?: return
         if (_uiState.value.busy) return
+        val driver = driverFor(image.model)
 
         viewModelScope.launch {
             val preparing = OperationProgress(app.getString(R.string.msg_write_preparing))
@@ -371,8 +399,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 runCatching {
                     val port = deviceLister.findPort(device.deviceId)
                         ?: throw IOException(app.getString(R.string.msg_no_port))
-                    uv5rDriver.write(
-                        transport = UsbSerialTransport(port, usbManager),
+                    driver.write(
+                        transport = UsbSerialTransport(port, usbManager, driver.baudRate),
                         image = image,
                     ) { progress ->
                         val operation = progress.toOperationProgress()
@@ -434,6 +462,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             totalBlocks = totalBlocks,
         )
     }
+
+    private fun driverFor(model: RadioModel): RadioDriver =
+        drivers[model] ?: throw RadioException("Unsupported radio model: ${model.displayName}")
 
     private fun selectedDeviceReadyForTransport(): UsbDeviceSummary? {
         val device = _uiState.value.selectedDevice ?: return null

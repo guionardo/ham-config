@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
                     state = uiState,
                     onRefresh = viewModel::refresh,
                     onSelectDevice = viewModel::selectDevice,
+                    onSelectRadioModel = viewModel::selectRadioModel,
                     onRequestPermission = viewModel::requestPermission,
                     onCheckTransport = viewModel::checkTransport,
                     onLoopbackTest = viewModel::runLoopbackTest,

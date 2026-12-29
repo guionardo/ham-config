@@ -23,6 +23,9 @@ data class RadioWriteProgress(
 interface RadioDriver {
     val model: RadioModel
 
+    /** Serial baud rate required by this radio's clone protocol. */
+    val baudRate: Int
+
     fun read(transport: SerialTransport): RadioImage
 
     /**

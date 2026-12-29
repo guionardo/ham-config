@@ -5,8 +5,9 @@ restoring configurations on amateur radios over USB.
 
 Initial targets:
 
-- Baofeng UV-5R
+- Baofeng UV-5R / UV-5RA
 - Retevis RT-85
+- Baofeng UV-S9 (planned; hardware available)
 - USB-to-radio programming cables connected through Android USB OTG
 
 The project is configuration-only. Voice, audio, PTT, and live radio operation
@@ -37,8 +38,15 @@ requires a backup read in the same session, an explicit confirmation warning,
 matching identity, firmware, and auxiliary memory checks, progress reporting,
 and read-back verification in the active clone session. The physical UV-5RA
 with `HN5RV011` firmware was written from a fresh backup and verified; a
-follow-up read matched the original SHA-256. See [`AGENTS.md`](AGENTS.md) and
-[`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+follow-up read matched the original SHA-256.
+
+Phase 3 Retevis RT-85 read/write support is implemented from CHIRP's `th_uv88`
+protocol and covered by deterministic JVM tests. The diagnostics screen lets
+you select UV-5R or RT-85 before reading, rejects other UV88-family
+fingerprints and cross-model images, skips the RT-85 protected memory range on
+writes, and verifies writes by read-back. Physical RT-85 validation is still
+pending and tracked in issue #3. Baofeng UV-S9 support is planned in issue #11.
+See [`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

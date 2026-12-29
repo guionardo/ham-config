@@ -30,6 +30,7 @@ class Uv5rDriver(
     private val writeVerifyDelayMs: Long = 150,
 ) : RadioDriver {
     override val model: RadioModel = RadioModel.BAOFENG_UV5R
+    override val baudRate: Int = Uv5rProtocol.BAUD_RATE
 
     override fun read(transport: SerialTransport): RadioImage {
         try {
