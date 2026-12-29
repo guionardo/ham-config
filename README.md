@@ -21,12 +21,21 @@ serial transport diagnostics before radio protocols are added.
 
 ## Project status
 
-Planning is complete and implementation starts with Android USB transport.
-See [`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+Phase 1 implementation has started: a single `app` module with a Compose USB
+diagnostics screen, USB device enumeration and permission flow, and a serial
+transport abstraction with deterministic unit tests. See
+[`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
-explains the Android setup, physical-device testing, and the small amount of
-Kotlin/Compose vocabulary needed for this project.
+explains the Android setup, building and testing commands, physical-device
+testing, and the small amount of Kotlin/Compose vocabulary needed for this
+project.
+
+```sh
+./gradlew assembleDebug                     # build the debug APK
+./gradlew test                              # run JVM unit tests
+./gradlew installDebug                      # install on a connected device
+```
 
 ## Safety
 

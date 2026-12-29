@@ -5,10 +5,11 @@ development.
 
 ## Current repository state
 
-Ham Config is currently planning-only. The Android module and Gradle build do
-not exist yet, so there is no build command to run today. The first
-implementation phase will add a Kotlin Android project using Jetpack Compose
-with a minimum Android version of API 26.
+Phase 1 provides the Android app shell and USB diagnostics screen. The project
+is a single `app` module using Kotlin, Jetpack Compose, and a minimum Android
+version of API 26. Gradle wrapper files are committed, so no separate Gradle
+installation is required. You do need JDK 17 or newer (with `javac`) and the
+Android SDK platform, build tools, and platform tools.
 
 ## Install the tools
 
@@ -77,24 +78,33 @@ port and must also remain connected to a computer.
 
 ## First-run workflow
 
-Once the Android module exists:
-
-1. Open the project in Android Studio.
-2. Let Gradle finish syncing.
-3. Select the connected physical Android device.
-4. Run the `app` configuration.
-5. Open the USB diagnostic screen.
-6. Connect a supported programming cable and grant USB permission when Android
+1. Open the project in Android Studio and let Gradle finish syncing, or use the
+   command-line tools below.
+2. Select the connected physical Android device.
+3. Build and install the debug APK.
+4. Open the **USB Diagnostics** screen.
+5. Connect a supported programming cable and grant USB permission when Android
    asks.
-7. Check the device, driver, permission, and transport status shown by the app.
+6. Check the device, driver, permission, and transport status shown by the app.
+7. Use **Check transport** to open and close the serial port.
+8. To verify TX/RX, disconnect the radio, short the cable plug's TX and RX pins,
+   and run **Loopback test**.
 
-Expected command-line checks will be documented here when the build exists. The
-planned commands are:
+Command-line checks:
 
 ```sh
 ./gradlew assembleDebug
 ./gradlew test
+./gradlew installDebug
 ```
+
+If you have both wired and wireless ADB transports to the same phone, select
+one with `ANDROID_SERIAL` or `adb -s`.
+
+Note for MIUI/Xiaomi phones: if installation fails with
+`INSTALL_FAILED_USER_RESTRICTED`, enable **Install via USB** (and, if present,
+**USB debugging (Security settings)**) in Developer options. Some MIUI versions
+also require a signed-in Mi account and SIM for that toggle.
 
 ## USB and radio testing
 
