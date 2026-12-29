@@ -11,7 +11,14 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 - Project initialized.
 - No implementation exists yet.
-- Next action: plan Phase 1 and select the Android build/toolchain baseline.
+- Next action: plan Phase 1 and create the Kotlin/Compose Android app shell.
+
+## Agreed Phase 1 Baseline
+
+- Kotlin with Jetpack Compose.
+- Minimum Android API 26.
+- One `app` module.
+- USB diagnostic screen plus transport abstraction and deterministic tests.
 
 ## Key Risks
 

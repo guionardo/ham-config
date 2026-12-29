@@ -8,6 +8,9 @@ runtime code under the Android module's conventional `app/src/` layout, tests
 near the code they cover, and protocol fixtures in a clearly named test-data
 directory. Update this guide when the Android module is created.
 
+The agreed initial stack is Kotlin with Jetpack Compose, Android API 26+, and a
+single `app` module.
+
 ## Build, Test, and Development Commands
 
 No Android build or test commands are defined yet. Once Gradle configuration is

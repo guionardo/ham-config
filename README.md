@@ -15,10 +15,18 @@ are intentionally out of scope.
 Ham Config uses CHIRP-compatible CSV for portable channel import/export. Radio
 image backups remain specific to the radio model and firmware.
 
+The initial implementation uses Kotlin, Jetpack Compose, Android API 26+, and a
+single `app` module. Phase 1 focuses on USB discovery, permission handling, and
+serial transport diagnostics before radio protocols are added.
+
 ## Project status
 
 Planning is complete and implementation starts with Android USB transport.
 See [`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+
+New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
+explains the Android setup, physical-device testing, and the small amount of
+Kotlin/Compose vocabulary needed for this project.
 
 ## Safety
 

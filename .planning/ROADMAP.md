@@ -2,9 +2,13 @@
 
 ## Phase 1: Android Foundation and USB Transport
 
-Build the smallest Android app shell, USB device discovery/permission flow, and
-serial transport abstraction. Validate the cable path with a loopback or test
-device before involving a radio.
+Build the smallest Kotlin/Compose Android app shell as a single `app` module,
+USB device discovery/permission flow, and serial transport abstraction using
+`usb-serial-for-android`. Include a diagnostic screen showing the connected
+device, permission state, selected driver, and transport status. Validate the
+cable path with a loopback or test device before involving a radio.
+
+**Baseline:** Android API 26 or newer.
 
 **Covers:** USB-01, USB-02, USB-03, USB-04
 

@@ -50,6 +50,15 @@ image files remain model-specific backups.
 - **Safety**: Never write without an explicit confirmation and a recoverable backup.
 - **License**: Open-source — dependency and protocol-license compatibility must be checked.
 
+## Technology Baseline
+
+- **Language/UI**: Kotlin with Jetpack Compose.
+- **Minimum Android**: API 26 (Android 8.0).
+- **Initial structure**: One `app` module using Android USB Host APIs and
+  `usb-serial-for-android`.
+- **Phase 1 diagnostic surface**: Show connected USB devices, permission state,
+  selected serial driver, and transport read/write status.
+
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
@@ -57,6 +66,8 @@ image files remain model-specific backups.
 | Android first | Direct USB Host APIs fit the cable workflow | — Pending |
 | Use CHIRP as protocol reference | Both target radios are supported there | — Pending |
 | Local-first backups | Avoid accounts and protect radio configurations | — Pending |
+| Kotlin + Jetpack Compose | Small, current Android baseline with a focused UI stack | — Pending |
+| API 26 minimum | Covers modern USB Host devices while keeping the initial baseline simple | — Pending |
 
 ---
 *Last updated: 2026-12-29 after initial project definition*
