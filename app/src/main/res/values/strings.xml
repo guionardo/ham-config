@@ -49,7 +49,7 @@
     <string name="bytes_value">%1$d bytes</string>
 
     <string name="loopback_hint">For the loopback test, disconnect the radio and short the TX and RX pins on the cable\'s radio plug, then retry. Do not run it with a radio connected.</string>
-    <string name="radio_model_hint">Select the radio model connected to the programming cable before reading.</string>
+    <string name="radio_model_hint">Select the radio family connected to the cable before reading. Choose Baofeng UV-5R for UV-5R, UV-5RA, and UV-S9 units.</string>
     <string name="radio_read_hint">Switch the radio on, connect it to the programming cable, select a working channel, then read. The app identifies the radio, validates the image, and saves a complete backup; it does not write to the radio.</string>
     <string name="write_hint">Restores the saved image to the connected radio and verifies it by reading it back. Keep the radio connected until finished.</string>
     <string name="write_confirm_title">Overwrite radio configuration?</string>

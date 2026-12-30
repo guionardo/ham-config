@@ -5,7 +5,7 @@
 See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 **Core value:** A radio operator can safely back up, inspect, edit, and restore a radio without needing a desktop computer.
-**Current focus:** Next hardware target — Baofeng UV-S9
+**Current focus:** Phase 4 — Configuration editor
 
 ## Current Position
 
@@ -16,9 +16,12 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Phase 2 UV-5R read path implemented: clone handshake, firmware probe with
   dropped-byte workaround, complete 0x1948-byte image download, firmware/model
   validation, and local backup plus metadata with SHA-256.
-- Physical UV-5RA read validated on a Redmi Note 9S with CH340 cable: firmware
-  `HN5RV011`, 6472-byte image saved, SHA-256
-  `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`.
+- Physical UV-5RA and UV-S9 read validated on a Redmi Note 9S with CH340
+  cable: firmware `HN5RV011`, 6472-byte images. UV-5RA SHA-256
+  `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`; UV-S9
+  SHA-256 `ce0cd1829a1d1e77328a7fb58bc65bcb2b536c83e4db521adfd70ef06d7c364f`.
+  The UV-S9 handshake probe includes CHIRP's A58 ident magic for BF-F8HP-style
+  UV-S9 variants.
 - Phase 2 UV-5R write path implemented and physical-hardware validated:
   requires a backup read in the same session, explicit confirmation, matching
   identity/firmware/auxiliary memory, CHIRP write ranges, progress reporting,
@@ -27,6 +30,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   backup SHA-256 `ec6c85166587711133f410a9e4a60d4159b67d9257f2587e73b2cb2fd55dcc8d`
   was written in 402 blocks, verified by read-back, and a follow-up read
   produced the same checksum.
+- Physical UV-S9 write validated on a Redmi Note 9S with CH340 cable: fresh
+  backup SHA-256 `ce0cd1829a1d1e77328a7fb58bc65bcb2b536c83e4db521adfd70ef06d7c364f`
+  was written in 402 blocks and verified; a follow-up read produced the same
+  checksum.
 - Phase 3 RT-85 read/write implemented from CHIRP's `th_uv88` protocol:
   57,600-baud UV88 handshake, 277-block image download, protected-region-aware
   255-block upload, checksum validation, read-back verification, and rejection
@@ -50,15 +57,14 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   original-firmware write ranges, unsupported firmware rejection, mismatches,
   timeouts, RT-85 framing/checksum/protocol tags, RT-85 write ranges, read-back
   retries and volatile-bit tolerance, backup saving, and serial buffering
-  (63 tests).
+  (64 tests).
 
 ## Next Actions
 
-1. Add Baofeng UV-S9 support using the available physical unit, starting with
-   its ident/firmware capture and CHIRP protocol comparison (issue #11).
+1. Start Phase 4 configuration editing and CHIRP-compatible CSV import/export
+   using the validated UV-5R-family and RT-85 image layouts.
 2. Track remaining USB cable-chipset validation in issue #7.
-3. Refine firmware base-type classification around #10 and continue Phase 4
-   editor work.
+3. Refine firmware base-type classification around #10.
 
 ## Open Follow-ups
 
@@ -70,8 +76,8 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Retevis RT-85 shares the UV88 protocol with TYT TH-88; only the UV88
   fingerprint is accepted. The RT-85 sets reserved work-mode bit `0x20` at
   offset `0x1140` after writes; verification tolerates only that observed bit.
-- Baofeng UV-S9 hardware is available for the next extension; capture its
-  ident/firmware before choosing the protocol driver.
+- Baofeng UV-S9 reports `HN5RV011`/`N5RV` and is stored under the UV-5R-family
+  selection; its image is compatible with the validated UV-5R layout.
 - Phase 5 still covers release documentation, licensing, offline checklist,
   and broader workflow polish.
 
@@ -86,4 +92,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-29 after physical RT-85 read/write validation*
+*Last updated: 2026-12-30 after physical UV-S9 read/write validation*

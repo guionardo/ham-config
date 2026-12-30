@@ -6,7 +6,7 @@ development.
 ## Current repository state
 
 Phase 1 provides the Android app shell and USB diagnostics screen. Phase 2 adds
-Baofeng UV-5R/UV-5RA read and write support, and Phase 3 adds Retevis RT-85
+Baofeng UV-5R/UV-5RA/UV-S9 read and write support, and Phase 3 adds Retevis RT-85
 support using the RT-85/UV88 protocol: the complete radio image is downloaded,
 validated, identified, and saved as a local backup. Writes are enabled only for
 the backup just read in the same session, behind an explicit confirmation and
@@ -97,8 +97,9 @@ port and must also remain connected to a computer.
 8. To verify TX/RX, disconnect the radio, short the cable plug's TX and RX pins,
    and run **Loopback test**.
 9. To back up a radio, disconnect the loopback jumper, connect the radio to the
-   cable, switch it on, select the matching radio model (Baofeng UV-5R or
-   Retevis RT-85), select a working channel, and use **Read radio and save
+   cable, switch it on, select the matching radio family (Baofeng UV-5R for
+   UV-5R/UV-5RA/UV-S9, or Retevis RT-85), select a working channel, and use
+   **Read radio and save
    backup**. The backup image and metadata are stored in the app's external
    files directory under `backups/`.
 10. To write, keep the radio connected, use **Write backup to radio…**, read the
@@ -106,7 +107,8 @@ port and must also remain connected to a computer.
     and verifies the written image by reading it back in the clone session;
     keep the radio connected until verification finishes. The UV-5R write path
     was validated on a physical UV-5RA with `HN5RV011` firmware (handled by
-    CHIRP as a UV-5R), and the RT-85 write path was validated on a physical
+    CHIRP as a UV-5R), a physical UV-S9 (`HN5RV011`, handled by the UV-5R
+    family selection), and the RT-85 write path was validated on a physical
     RT-85 with `UV88` firmware.
 
 Command-line checks:

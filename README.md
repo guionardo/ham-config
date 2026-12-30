@@ -5,9 +5,8 @@ restoring configurations on amateur radios over USB.
 
 Initial targets:
 
-- Baofeng UV-5R / UV-5RA
+- Baofeng UV-5R / UV-5RA / UV-S9 (UV-5R family selection)
 - Retevis RT-85
-- Baofeng UV-S9 (planned; hardware available)
 - USB-to-radio programming cables connected through Android USB OTG
 
 The project is configuration-only. Voice, audio, PTT, and live radio operation
@@ -28,17 +27,18 @@ loopback test were validated on a physical Android device; remaining cable
 chipsets are tracked in the hardware validation matrix.
 
 Phase 2 read support is implemented and physically validated for the Baofeng
-UV-5R/UV-5RA family: the driver performs the clone-mode handshake, reads and
-validates the complete image, identifies the firmware, and saves a local backup
-with SHA-256 metadata. A physical UV-5RA with `HN5RV011` firmware—configured in
-CHIRP as a UV-5R—was read successfully over a CH340 cable.
+UV-5R/UV-5RA/UV-S9 family: the driver performs the clone-mode handshake, reads
+and validates the complete image, identifies the firmware, and saves a local
+backup with SHA-256 metadata. Physical UV-5RA and UV-S9 units with `HN5RV011`
+firmware were read successfully over a CH340 cable; the UV-S9 probe includes
+CHIRP's A58 magic candidate used by BF-F8HP-style UV-5R variants.
 
 UV-5R write support is also implemented and physically validated: writing
 requires a backup read in the same session, an explicit confirmation warning,
 matching identity, firmware, and auxiliary memory checks, progress reporting,
 and read-back verification in the active clone session. The physical UV-5RA
-with `HN5RV011` firmware was written from a fresh backup and verified; a
-follow-up read matched the original SHA-256.
+and UV-S9 units with `HN5RV011` firmware were written from fresh backups and
+verified; follow-up reads matched their original SHA-256 checksums.
 
 Phase 3 Retevis RT-85 read/write support is implemented from CHIRP's `th_uv88`
 protocol and physically validated over a CH340 cable: the diagnostics screen
@@ -48,8 +48,8 @@ the RT-85 protected memory range on writes, and verifies writes by reopening
 the transport and reading the image back. A physical RT-85 write completed and
 verified with the same SHA-256 on follow-up read. The driver tolerates the
 RT-85's observed reserved work-mode bit (`0x20` at offset `0x1140`) during
-read-back verification. Baofeng UV-S9 support is planned in issue #11. See
-[`AGENTS.md`](AGENTS.md) and [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
+read-back verification. See [`AGENTS.md`](AGENTS.md) and
+[`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

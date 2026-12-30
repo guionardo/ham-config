@@ -132,6 +132,21 @@ class Uv5rDriverTest {
     }
 
     @Test
+    fun `uses A58 ident magic for BF-F8HP style variant`() {
+        val fixture = loadFixture()
+        val transport = FakeUv5rTransport(
+            memory = fixture,
+            acceptedMagic = Uv5rProtocol.IDENT_MAGICS[2],
+        )
+
+        val image = driver().read(transport)
+
+        assertArrayEquals(fixture, image.bytes)
+        assertTrue(transport.opened)
+        assertTrue(transport.closed)
+    }
+
+    @Test
     fun `rejects unsupported radio firmware before downloading main memory`() {
         val fixture = loadFixture().copyOf()
         "  Ver  US2S2  ".encodeToByteArray().copyInto(fixture, destinationOffset = 0x1838)

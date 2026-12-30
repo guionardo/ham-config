@@ -4,8 +4,8 @@
 
 Ham Config is an open-source Android application for configuring amateur radios
 from a phone. It connects through USB OTG to a USB-to-radio programming cable,
-reads and writes configurations, and supports the Baofeng UV-5R and Retevis
-RT-85.
+reads and writes configurations, and supports the Baofeng UV-5R family
+(including UV-5RA and UV-S9) and Retevis RT-85.
 
 ## Core Value
 
@@ -21,7 +21,7 @@ needing a desktop computer.
 ### Active
 
 - [ ] Detect and authorize a supported USB programming cable.
-- [ ] Identify UV-5R and RT-85 radios and read their complete configuration.
+- [ ] Identify UV-5R/UV-S9 and RT-85 radios and read their complete configuration.
 - [ ] Display and edit channel and radio settings.
 - [ ] Write a validated configuration back to the radio with clear safety steps.
 - [ ] Save and restore portable configuration backups.
