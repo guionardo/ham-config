@@ -29,6 +29,8 @@ First open-source release.
   adaptive navigation and multi-column channel grid on wide screens, and
   preserved tab/scroll state.
 - Offline, configuration-only app with no network permission.
+- GitHub Actions CI for pull requests and tag-triggered APK release workflow
+  with optional release-keystore signing and SHA-256 release checksums.
 - Deterministic JVM tests, synthetic protocol fixtures, hardware validation
   reports, supported-hardware documentation, release checklist, and licensing
   notices.
