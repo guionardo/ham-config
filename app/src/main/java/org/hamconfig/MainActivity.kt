@@ -1,5 +1,6 @@
 package org.hamconfig
 
+import android.Manifest
 import android.content.Intent
 import android.hardware.usb.UsbManager
 import android.os.Bundle
@@ -32,6 +33,15 @@ class MainActivity : ComponentActivity() {
                 val exportCsvLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("text/csv"),
                 ) { uri -> uri?.let(viewModel::exportCsv) }
+                val locationPermissionLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions(),
+                ) { results ->
+                    if (results.values.any { it }) {
+                        viewModel.refreshGridLocator()
+                    } else {
+                        viewModel.onGridLocatorPermissionDenied()
+                    }
+                }
                 DiagnosticScreen(
                     state = uiState,
                     onRefresh = viewModel::refresh,
@@ -56,6 +66,18 @@ class MainActivity : ComponentActivity() {
                     onUpdateChannel = viewModel::updateChannel,
                     onDeleteChannel = viewModel::deleteChannel,
                     onUpdateSetting = viewModel::updateSetting,
+                    onRefreshGridLocator = {
+                        if (viewModel.hasLocationPermission()) {
+                            viewModel.refreshGridLocator()
+                        } else {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            )
+                        }
+                    },
                 )
             }
         }

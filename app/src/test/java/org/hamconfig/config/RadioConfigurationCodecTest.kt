@@ -277,7 +277,7 @@ class RadioConfigurationCodecTest {
                     offsetHz = 600_000L,
                     toneMode = ToneMode.TONE,
                     txToneHz = 100.0,
-                    rxToneHz = 100.0,
+                    rxToneHz = 88.5,
                     mode = ChannelMode.NFM,
                     tuningStepKhz = 5.0,
                     skip = true,

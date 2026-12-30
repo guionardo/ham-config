@@ -48,6 +48,7 @@ import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioConfiguration
 import org.hamconfig.config.RadioConfigurationValidator
 import org.hamconfig.config.RadioSettingField
+import org.hamconfig.config.RepeaterChannelBuilder
 import org.hamconfig.config.ToneMode
 import org.hamconfig.radio.StoredBackup
 import java.util.Locale
@@ -163,22 +164,35 @@ fun EditorChannelsHeader(
     canAddChannel: Boolean,
     busy: Boolean,
     onAddChannel: () -> Unit,
+    onAddRepeater: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = stringResource(R.string.section_channels, channelCount),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(
-            onClick = onAddChannel,
-            enabled = !busy && canAddChannel,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.action_add_channel))
+            Text(
+                text = stringResource(R.string.section_channels, channelCount),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = onAddChannel,
+                enabled = !busy && canAddChannel,
+            ) {
+                Text(stringResource(R.string.action_add_channel))
+            }
+        }
+        OutlinedButton(
+            onClick = onAddRepeater,
+            enabled = !busy && canAddChannel,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.action_add_repeater))
         }
     }
 }
@@ -853,3 +867,394 @@ fun RemoveBackupsDialog(
         },
     )
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RepeaterHelperDialog(
+    configuration: RadioConfiguration,
+    gridLocator: String?,
+    gridLocatorLoading: Boolean,
+    onRefreshGridLocator: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (RadioChannel) -> Unit,
+) {
+    val capabilities = configuration.capabilities
+    val initialLocation = defaultChannel(configuration)?.location
+    val initialShift = RepeaterChannelBuilder.inferShift(146_940_000L)
+    val defaultMode = capabilities.modes.firstOrNull { it == ChannelMode.FM }
+        ?: capabilities.modes.first()
+    val defaultStep = capabilities.tuningStepsKhz.firstOrNull { kotlin.math.abs(it - 5.0) < 0.001 }
+        ?: capabilities.tuningStepsKhz.first()
+
+    var locationText by rememberSaveable { mutableStateOf(initialLocation?.toString().orEmpty()) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var outputMhz by rememberSaveable { mutableStateOf("146.940000") }
+    var autoShift by rememberSaveable { mutableStateOf(true) }
+    var direction by remember { mutableStateOf(initialShift.duplex) }
+    var offsetMhz by rememberSaveable { mutableStateOf(formatMhz(initialShift.offsetHz)) }
+    var toneMode by remember { mutableStateOf(ToneMode.NONE) }
+    var ctcssText by rememberSaveable { mutableStateOf("100.0") }
+    var dtcsText by rememberSaveable { mutableStateOf("023") }
+    var polarity by remember { mutableStateOf("NN") }
+    var mode by remember { mutableStateOf(defaultMode) }
+    var power by remember { mutableStateOf(capabilities.powerOptions.first().level) }
+    var comment by rememberSaveable { mutableStateOf("") }
+    var includeGridLocator by rememberSaveable { mutableStateOf(true) }
+    var errorText by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun applyAutoShift(frequencyText: String) {
+        val hz = parseMhz(frequencyText) ?: return
+        val shift = RepeaterChannelBuilder.inferShift(hz)
+        direction = shift.duplex
+        offsetMhz = formatMhz(shift.offsetHz)
+    }
+
+    val parsedOutput = parseMhz(outputMhz)
+    val parsedOffset = parseMhz(offsetMhz)
+    val toneSummary = when (toneMode) {
+        ToneMode.NONE -> stringResource(R.string.repeater_tone_none_value)
+        ToneMode.TONE, ToneMode.TSQL ->
+            "${toneMode.csvValue} ${stringResource(R.string.repeater_tone_ctcss_value, formatTone(parseTone(ctcssText) ?: 0.0))}"
+        ToneMode.DTCS -> stringResource(
+            R.string.repeater_tone_dtcs_value,
+            dtcsText.trim().toIntOrNull() ?: 0,
+        )
+        ToneMode.CROSS -> toneMode.csvValue
+    }
+    val summary = if (parsedOutput != null && parsedOffset != null) {
+        val tx = when (direction) {
+            Duplex.SIMPLEX -> parsedOutput
+            Duplex.PLUS -> parsedOutput + parsedOffset
+            Duplex.MINUS -> parsedOutput - parsedOffset
+            else -> parsedOutput
+        }
+        if (direction == Duplex.SIMPLEX) {
+            stringResource(
+                R.string.repeater_summary_simplex,
+                formatMhz(parsedOutput),
+                formatMhz(tx),
+                toneSummary,
+            )
+        } else {
+            val sign = if (direction == Duplex.PLUS) "+" else "-"
+            stringResource(
+                R.string.repeater_summary,
+                formatMhz(parsedOutput),
+                formatMhz(tx),
+                sign,
+                formatMhz(parsedOffset),
+                toneSummary,
+            )
+        }
+    } else {
+        null
+    }
+
+    val directionOptions = listOf(
+        Duplex.SIMPLEX to stringResource(R.string.duplex_simplex),
+        Duplex.MINUS to stringResource(R.string.duplex_minus),
+        Duplex.PLUS to stringResource(R.string.duplex_plus),
+    )
+    val toneOptions = listOf(
+        ToneMode.NONE to stringResource(R.string.tone_none),
+        ToneMode.TONE to stringResource(R.string.repeater_tone_ctcss),
+        ToneMode.TSQL to stringResource(R.string.tone_tsql),
+        ToneMode.DTCS to stringResource(R.string.tone_dtcs),
+    )
+    val polarityOptions = listOf("NN", "NR", "RN", "RR")
+    val modeOptions = capabilities.modes.map { it to it.csvValue }
+    val powerOptions = capabilities.powerOptions.map { option ->
+        option.level to "${option.level.csvLabel} ${option.watts} W"
+    }
+    val commonTones = listOf(88.5, 100.0, 123.0, 127.3, 136.5, 141.3, 151.4, 162.2, 173.8, 186.2, 203.5, 254.1)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dialog_repeater_helper)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.repeater_helper_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                summary?.let { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                OutlinedTextField(
+                    value = locationText,
+                    onValueChange = { locationText = it },
+                    label = { Text(stringResource(R.string.field_location)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.field_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = outputMhz,
+                    onValueChange = {
+                        outputMhz = it
+                        if (autoShift) applyAutoShift(it)
+                    },
+                    label = { Text(stringResource(R.string.field_repeater_output_mhz)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FilterChip(
+                    selected = autoShift,
+                    onClick = {
+                        autoShift = !autoShift
+                        if (autoShift) applyAutoShift(outputMhz)
+                    },
+                    label = { Text(stringResource(R.string.repeater_auto_shift)) },
+                )
+                Text(
+                    text = stringResource(R.string.field_shift_direction),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                ChoiceChips(
+                    options = directionOptions,
+                    selected = direction,
+                    onSelect = {
+                        autoShift = false
+                        direction = it
+                        if (it == Duplex.SIMPLEX) offsetMhz = formatMhz(0L)
+                    },
+                )
+                OutlinedTextField(
+                    value = offsetMhz,
+                    onValueChange = {
+                        offsetMhz = it
+                        autoShift = false
+                    },
+                    label = { Text(stringResource(R.string.field_offset_mhz)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            autoShift = false
+                            offsetMhz = formatMhz(600_000L)
+                        },
+                        label = { Text(stringResource(R.string.repeater_preset_vhf)) },
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            autoShift = false
+                            offsetMhz = formatMhz(5_000_000L)
+                        },
+                        label = { Text(stringResource(R.string.repeater_preset_uhf)) },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.field_tone_mode),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                ChoiceChips(
+                    options = toneOptions,
+                    selected = toneMode,
+                    onSelect = { toneMode = it },
+                )
+                if (toneMode == ToneMode.TONE || toneMode == ToneMode.TSQL) {
+                    OutlinedTextField(
+                        value = ctcssText,
+                        onValueChange = { ctcssText = it },
+                        label = { Text(stringResource(R.string.field_repeater_tone_hz)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.repeater_common_tones),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        commonTones.forEach { tone ->
+                            FilterChip(
+                                selected = parseTone(ctcssText) == tone,
+                                onClick = { ctcssText = formatTone(tone) },
+                                label = { Text(formatTone(tone)) },
+                            )
+                        }
+                    }
+                }
+                if (toneMode == ToneMode.TSQL) {
+                    Text(
+                        text = stringResource(R.string.repeater_tsql_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (toneMode == ToneMode.DTCS) {
+                    OutlinedTextField(
+                        value = dtcsText,
+                        onValueChange = { dtcsText = it },
+                        label = { Text(stringResource(R.string.field_dtcs_code)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.field_dtcs_polarity),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    ChoiceChips(
+                        options = polarityOptions.map { it to it },
+                        selected = polarity,
+                        onSelect = { polarity = it },
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.field_mode),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                ChoiceChips(options = modeOptions, selected = mode, onSelect = { mode = it })
+                Text(
+                    text = stringResource(R.string.field_power),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                ChoiceChips(options = powerOptions, selected = power, onSelect = { power = it })
+                Text(
+                    text = stringResource(R.string.field_grid_locator),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = gridLocator ?: stringResource(R.string.grid_locator_not_available),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (gridLocator != null) FontWeight.Medium else null,
+                    )
+                    OutlinedButton(
+                        onClick = onRefreshGridLocator,
+                        enabled = !gridLocatorLoading,
+                    ) {
+                        Text(
+                            stringResource(
+                                if (gridLocatorLoading) {
+                                    R.string.action_get_grid_locator_loading
+                                } else {
+                                    R.string.action_get_grid_locator
+                                },
+                            ),
+                        )
+                    }
+                }
+                if (gridLocator != null) {
+                    FilterChip(
+                        selected = includeGridLocator,
+                        onClick = { includeGridLocator = !includeGridLocator },
+                        label = { Text(stringResource(R.string.grid_locator_include_comment)) },
+                    )
+                }
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it },
+                    label = { Text(stringResource(R.string.field_comment)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                errorText?.let { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    errorText = null
+                    val location = locationText.trim().toIntOrNull()
+                    val output = parseMhz(outputMhz)
+                    val offset = parseMhz(offsetMhz)
+                    val ctcss = when (toneMode) {
+                        ToneMode.TONE, ToneMode.TSQL -> parseTone(ctcssText)
+                        else -> 88.5
+                    }
+                    val dtcs = if (toneMode == ToneMode.DTCS) {
+                        dtcsText.trim().toIntOrNull()
+                    } else {
+                        23
+                    }
+                    if (location == null || output == null || offset == null || ctcss == null || dtcs == null) {
+                        errorText = "Enter valid numbers for location, output frequency, offset, and tone."
+                        return@TextButton
+                    }
+                    if (configuration.channelByLocation.containsKey(location)) {
+                        errorText = "Channel location $location is already in use."
+                        return@TextButton
+                    }
+                    val base = RadioChannel(
+                        location = location,
+                        name = "",
+                        rxFrequencyHz = output,
+                        tuningStepKhz = defaultStep,
+                    )
+                    val finalComment = if (includeGridLocator && !gridLocator.isNullOrBlank()) {
+                        if (comment.isBlank()) {
+                            gridLocator
+                        } else {
+                            "$gridLocator · ${comment.trim()}"
+                        }
+                    } else {
+                        comment
+                    }
+                    val candidate = RepeaterChannelBuilder.build(
+                        base = base,
+                        name = name,
+                        outputFrequencyHz = output,
+                        direction = direction,
+                        offsetHz = offset,
+                        toneMode = toneMode,
+                        ctcssToneHz = ctcss,
+                        dtcsCode = dtcs,
+                        dtcsPolarity = polarity,
+                        mode = mode,
+                        power = power,
+                        comment = finalComment,
+                    )
+                    val issues = RadioConfigurationValidator.validateChannels(
+                        capabilities,
+                        listOf(candidate),
+                    )
+                    if (issues.isNotEmpty()) {
+                        errorText = issues.joinToString("\n") { it.message }
+                    } else {
+                        onSave(candidate)
+                    }
+                },
+            ) {
+                Text(stringResource(R.string.action_save_repeater))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+private fun parseTone(text: String): Double? = text.trim().toDoubleOrNull()

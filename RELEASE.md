@@ -75,6 +75,8 @@ with `apksigner` or a local Gradle signing configuration.
 - On a physical device, put the phone in airplane mode after installation and
   verify USB diagnostics, radio read, editor, backup loading, CSV import/export
   through the local document picker, and radio write verification still work.
+  Location permission is optional and only requested by **Get GPS grid locator**;
+  GPS coordinates are converted on-device to a Maidenhead locator.
 - Backups, metadata, and editor state stay on the local device under the app's
   external files directory (`backups/`). No account or cloud service is used.
 

@@ -33,7 +33,7 @@ class ChirpCsvTest {
                     offsetHz = 600_000L,
                     toneMode = ToneMode.TONE,
                     txToneHz = 100.0,
-                    rxToneHz = 100.0,
+                    rxToneHz = 88.5,
                     mode = ChannelMode.NFM,
                     tuningStepKhz = 5.0,
                     skip = true,
@@ -53,7 +53,7 @@ class ChirpCsvTest {
             lines[1],
         )
         assertEquals(
-            "1,RPT,147.000000,+,0.600000,Tone,100.0,100.0,023,NN,023,Tone->Tone,NFM,5.00,S,1.0W,,,,,",
+            "1,RPT,147.000000,+,0.600000,Tone,100.0,88.5,023,NN,023,Tone->Tone,NFM,5.00,S,1.0W,,,,,",
             lines[2],
         )
         val parsed = ChirpCsv.parse(csv, uv5r)

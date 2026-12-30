@@ -92,6 +92,7 @@ fun DiagnosticScreen(
     onUpdateChannel: (RadioChannel) -> Unit,
     onDeleteChannel: (Int) -> Unit,
     onUpdateSetting: (String, Int) -> Unit,
+    onRefreshGridLocator: () -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.RADIO) }
     val radioScrollState = rememberScrollState()
@@ -100,6 +101,7 @@ fun DiagnosticScreen(
     val diagnosticsScrollState = rememberScrollState()
     var showWriteConfirmation by rememberSaveable { mutableStateOf(false) }
     var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
+    var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
     var editingChannel by remember { mutableStateOf<RadioChannel?>(null) }
     var editingSetting by remember { mutableStateOf<RadioSettingField?>(null) }
     val selected = state.selectedDevice
@@ -151,6 +153,7 @@ fun DiagnosticScreen(
                             }
                         },
                         onEditSetting = { editingSetting = it },
+                        onAddRepeater = { showRepeaterHelper = true },
                         onOpenRadio = { selectedTab = AppTab.RADIO },
                         onOpenBackups = { selectedTab = AppTab.BACKUPS },
                         listState = editorListState,
@@ -269,6 +272,24 @@ fun DiagnosticScreen(
                 editingSetting = null
             },
         )
+    }
+
+    if (showRepeaterHelper) {
+        if (configuration == null) {
+            showRepeaterHelper = false
+        } else {
+            RepeaterHelperDialog(
+                configuration = configuration,
+                gridLocator = state.gridLocator,
+                gridLocatorLoading = state.locating,
+                onRefreshGridLocator = onRefreshGridLocator,
+                onDismiss = { showRepeaterHelper = false },
+                onSave = { channel ->
+                    onUpdateChannel(channel)
+                    showRepeaterHelper = false
+                },
+            )
+        }
     }
 
     if (showRemoveBackups) {
@@ -596,6 +617,7 @@ private fun EditorTabContent(
     onEditChannel: (RadioChannel) -> Unit,
     onAddChannel: () -> Unit,
     onEditSetting: (RadioSettingField) -> Unit,
+    onAddRepeater: () -> Unit,
     onOpenRadio: () -> Unit,
     onOpenBackups: () -> Unit,
     listState: LazyGridState,
@@ -673,6 +695,7 @@ private fun EditorTabContent(
                 canAddChannel = canAddChannel,
                 busy = state.busy,
                 onAddChannel = onAddChannel,
+                onAddRepeater = onAddRepeater,
             )
         }
         if (channels.isEmpty()) {

@@ -105,6 +105,9 @@ granted per device; if access is denied, tap **Grant USB permission** again.
 - Radio settings editing is limited to the fields exposed by the app (UV-5R
   family: squelch, backlight timeout, keypad beep; RT-85: squelch, keypad
   beep). Unknown image fields are preserved when applying edits.
+- Location permission is optional and used only when the user requests a GPS
+  Maidenhead grid locator for repeater comments; coordinates are processed
+  on-device and the app has no network permission.
 - The product is configuration-only. Live radio control, voice/audio, PTT,
   DMR/digital modes, and cloud sync are out of scope for v1.
 - Additional chipset validation is tracked in issue #7.

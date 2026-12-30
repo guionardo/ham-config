@@ -20,6 +20,10 @@ First open-source release.
 - Local backup metadata with SHA-256 checksums, automatic backup creation when
   applying edits, saved-backup listing/loading for restore, and a multi-select
   cleanup form to remove old backups with confirmation.
+- Repeater helper for creating shifted channels with IARU Region 2 shift
+  suggestions, CTCSS/TSQL/DTCS access tones, and optional on-device GPS
+  Maidenhead grid locator in the CSV comment. Location permission is optional
+  and used only when requested; no network access is used.
 - Tabbed Radio / Editor / Backups / Diagnostics UI with edge-to-edge layout,
   adaptive navigation and multi-column channel grid on wide screens, and
   preserved tab/scroll state.

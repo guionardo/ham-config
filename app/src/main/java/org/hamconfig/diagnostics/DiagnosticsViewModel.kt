@@ -1,13 +1,21 @@
 package org.hamconfig.diagnostics
 
+import android.Manifest
 import android.app.Application
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
-import android.app.PendingIntent
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Looper
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -18,9 +26,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.hamconfig.R
 import org.hamconfig.config.ChirpCsv
+import org.hamconfig.config.MaidenheadLocator
 import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioConfiguration
 import org.hamconfig.config.RadioConfigurationCodecs
@@ -44,6 +55,7 @@ import org.hamconfig.usb.UsbDeviceSummary
 import org.hamconfig.usb.usbDeviceExtra
 import java.io.File
 import java.io.IOException
+import kotlin.coroutines.resume
 
 data class BackupSummary(
     val modelName: String,
@@ -73,6 +85,8 @@ data class DiagnosticUiState(
     val savedBackups: List<StoredBackup> = emptyList(),
     val configuration: RadioConfiguration? = null,
     val configDirty: Boolean = false,
+    val gridLocator: String? = null,
+    val locating: Boolean = false,
     val progress: OperationProgress? = null,
 ) {
     val selectedDevice: UsbDeviceSummary?
@@ -95,6 +109,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val usbManager = app.getSystemService(Context.USB_SERVICE) as UsbManager
     private val deviceLister = UsbDeviceLister(usbManager)
     private val transportProbe = TransportProbe()
+    private val locationManager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val uv5rDriver = Uv5rDriver()
     private val rt85Driver = Rt85Driver()
     private val drivers: Map<RadioModel, RadioDriver> = mapOf(
@@ -171,6 +186,139 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
     }
+
+    fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun onGridLocatorPermissionDenied() {
+        setStatus(app.getString(R.string.msg_grid_permission_denied), isError = true)
+    }
+
+    fun refreshGridLocator() {
+        if (!hasLocationPermission()) {
+            onGridLocatorPermissionDenied()
+            return
+        }
+        if (_uiState.value.locating) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    locating = true,
+                    statusMessage = app.getString(R.string.msg_grid_locating),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { currentLocation() }
+            }
+            result.onSuccess { location ->
+                if (location == null) {
+                    _uiState.update {
+                        it.copy(
+                            locating = false,
+                            statusMessage = app.getString(R.string.msg_grid_unavailable),
+                            statusIsError = true,
+                        )
+                    }
+                } else {
+                    val grid = MaidenheadLocator.fromLatLon(location.latitude, location.longitude, 6)
+                    _uiState.update {
+                        it.copy(
+                            locating = false,
+                            gridLocator = grid,
+                            statusMessage = app.getString(R.string.msg_grid_updated, grid),
+                            statusIsError = false,
+                        )
+                    }
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        locating = false,
+                        statusMessage = app.getString(
+                            R.string.msg_grid_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun currentLocation(): Location? {
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+        ).filter { provider ->
+            runCatching { locationManager.isProviderEnabled(provider) }.getOrDefault(false)
+        }
+        for (provider in providers) {
+            val location = withTimeoutOrNull(LOCATION_PROVIDER_TIMEOUT_MS) {
+                requestSingleLocation(provider)
+            }
+            if (location != null) return location
+        }
+        return lastKnownLocation()
+    }
+
+    private suspend fun requestSingleLocation(provider: String): Location? =
+        suspendCancellableCoroutine { continuation ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val cancellation = CancellationSignal()
+                continuation.invokeOnCancellation { cancellation.cancel() }
+                try {
+                    locationManager.getCurrentLocation(
+                        provider,
+                        cancellation,
+                        ContextCompat.getMainExecutor(app),
+                    ) { location ->
+                        if (continuation.isActive) continuation.resume(location)
+                    }
+                } catch (_: SecurityException) {
+                    if (continuation.isActive) continuation.resume(null)
+                }
+            } else {
+                val listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        locationManager.removeUpdates(this)
+                        if (continuation.isActive) continuation.resume(location)
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
+                        // No-op.
+                    }
+
+                    override fun onProviderEnabled(provider: String) {
+                        // No-op.
+                    }
+
+                    override fun onProviderDisabled(provider: String) {
+                        // No-op.
+                    }
+                }
+                try {
+                    locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                    continuation.invokeOnCancellation { locationManager.removeUpdates(listener) }
+                } catch (_: SecurityException) {
+                    if (continuation.isActive) continuation.resume(null)
+                } catch (_: IllegalArgumentException) {
+                    if (continuation.isActive) continuation.resume(null)
+                }
+            }
+        }
+
+    private fun lastKnownLocation(): Location? = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER,
+    ).mapNotNull { provider ->
+        runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()
+    }.maxByOrNull { it.time }
 
     fun refreshSavedBackups() {
         viewModelScope.launch {
@@ -886,5 +1034,6 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         const val ACTION_USB_PERMISSION = "org.hamconfig.action.USB_PERMISSION"
         private const val BACKUP_DIRECTORY = "backups"
+        private const val LOCATION_PROVIDER_TIMEOUT_MS = 4_000L
     }
 }

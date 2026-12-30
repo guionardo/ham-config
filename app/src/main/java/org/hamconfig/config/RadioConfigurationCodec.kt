@@ -267,7 +267,7 @@ internal class Uv5rConfigurationCodec : RadioConfigurationCodec {
             return DecodedTone(ToneMode.NONE, 88.5, 88.5, 23, 23, "NN", "Tone->Tone")
         }
         if (tx.kind == ToneKind.TONE && rx.kind == ToneKind.OFF) {
-            return DecodedTone(ToneMode.TONE, tx.hz, tx.hz, 23, 23, "NN", "Tone->Tone")
+            return DecodedTone(ToneMode.TONE, tx.hz, DEFAULT_CTCSS_HZ, 23, 23, "NN", "Tone->Tone")
         }
         if (tx.kind == ToneKind.TONE && rx.kind == ToneKind.TONE &&
             abs(tx.hz - rx.hz) < 0.05
@@ -579,7 +579,7 @@ internal class Rt85ConfigurationCodec : RadioConfigurationCodec {
             return DecodedTone(ToneMode.NONE, 88.5, 88.5, 23, 23, "NN", "Tone->Tone")
         }
         if (tx.kind == ToneKind.TONE && rx.kind == ToneKind.OFF) {
-            return DecodedTone(ToneMode.TONE, tx.hz, tx.hz, 23, 23, "NN", "Tone->Tone")
+            return DecodedTone(ToneMode.TONE, tx.hz, DEFAULT_CTCSS_HZ, 23, 23, "NN", "Tone->Tone")
         }
         if (tx.kind == ToneKind.TONE && rx.kind == ToneKind.TONE &&
             abs(tx.hz - rx.hz) < 0.05
@@ -642,6 +642,8 @@ internal class Rt85ConfigurationCodec : RadioConfigurationCodec {
         const val SETTINGS_BASE = 0x1160
     }
 }
+
+private const val DEFAULT_CTCSS_HZ = 88.5
 
 private enum class ToneKind { OFF, TONE, DTCS }
 
