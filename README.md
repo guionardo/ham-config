@@ -62,7 +62,8 @@ legacy/minimal files, quoted fields, comments, and validation of imported
 values. UV-5R-family and RT-85 images are covered by deterministic round-trip
 tests. The channel editor includes a repeater helper for shift/offset and
 access-tone setup (with IARU Region 2 shift suggestions) and can calculate a
-Maidenhead grid locator from on-device GPS to include in the channel comment;
+Maidenhead grid locator from on-device GPS to include in the channel comment.
+The Radio tab shows the mobile's current location as a Maidenhead grid locator;
 location permission is optional and the app remains offline.
 
 Phase 5 release support is complete: write confirmation, progress reporting,

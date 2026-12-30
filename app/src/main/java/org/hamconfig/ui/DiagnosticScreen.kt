@@ -137,6 +137,7 @@ fun DiagnosticScreen(
                         onWriteBackup = { showWriteConfirmation = true },
                         onOpenDiagnostics = { selectedTab = AppTab.DIAGNOSTICS },
                         onOpenEditor = { selectedTab = AppTab.EDITOR },
+                        onRefreshGridLocator = onRefreshGridLocator,
                         scrollState = radioScrollState,
                         modifier = modifier,
                     )
@@ -362,6 +363,7 @@ private fun RadioTabContent(
     onWriteBackup: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenEditor: () -> Unit,
+    onRefreshGridLocator: () -> Unit,
     scrollState: ScrollState,
     modifier: Modifier = Modifier,
 ) {
@@ -406,6 +408,13 @@ private fun RadioTabContent(
                 onOpenDiagnostics = onOpenDiagnostics,
             )
         }
+
+        GridLocatorCard(
+            gridLocator = state.gridLocator,
+            locating = state.locating,
+            permissionGranted = state.locationPermissionGranted,
+            onRefresh = onRefreshGridLocator,
+        )
 
         val transportEnabled = !busy &&
             selected != null &&
@@ -476,6 +485,67 @@ private fun RadioTabContent(
                 canEdit = state.configuration != null && !busy,
                 onWriteBackup = onWriteBackup,
                 onOpenEditor = onOpenEditor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GridLocatorCard(
+    gridLocator: String?,
+    locating: Boolean,
+    permissionGranted: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.section_current_location),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onRefresh,
+                    enabled = !locating,
+                ) {
+                    Text(
+                        stringResource(
+                            when {
+                                !permissionGranted -> R.string.action_enable_location
+                                locating -> R.string.action_get_grid_locator_loading
+                                else -> R.string.action_refresh_location
+                            },
+                        ),
+                    )
+                }
+            }
+            val displayValue = when {
+                gridLocator != null -> gridLocator
+                locating -> stringResource(R.string.grid_locator_locating)
+                !permissionGranted -> stringResource(R.string.grid_locator_permission_required)
+                else -> stringResource(R.string.grid_locator_unavailable_short)
+            }
+            Text(
+                text = displayValue,
+                style = if (gridLocator != null) {
+                    MaterialTheme.typography.headlineSmall
+                } else {
+                    MaterialTheme.typography.bodyMedium
+                },
+                fontFamily = if (gridLocator != null) FontFamily.Monospace else null,
+                fontWeight = if (gridLocator != null) FontWeight.Medium else null,
+            )
+            Text(
+                text = stringResource(R.string.grid_locator_on_device_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

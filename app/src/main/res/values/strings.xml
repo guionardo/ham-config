@@ -212,4 +212,11 @@
     <string name="msg_grid_unavailable">GPS location unavailable. Enable location/GPS and try again.</string>
     <string name="msg_grid_permission_denied">Location permission denied. Allow location access to calculate the grid locator.</string>
     <string name="msg_grid_failed">Could not get GPS location: %1$s</string>
+    <string name="section_current_location">Current location</string>
+    <string name="grid_locator_permission_required">Location permission required</string>
+    <string name="grid_locator_unavailable_short">Location unavailable</string>
+    <string name="grid_locator_locating">Getting GPS location…</string>
+    <string name="action_enable_location">Enable location</string>
+    <string name="action_refresh_location">Refresh GPS</string>
+    <string name="grid_locator_on_device_hint">Maidenhead grid locator calculated on-device from GPS; no network access.</string>
 </resources>

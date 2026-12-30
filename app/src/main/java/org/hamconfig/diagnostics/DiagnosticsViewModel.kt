@@ -87,6 +87,7 @@ data class DiagnosticUiState(
     val configDirty: Boolean = false,
     val gridLocator: String? = null,
     val locating: Boolean = false,
+    val locationPermissionGranted: Boolean = false,
     val progress: OperationProgress? = null,
 ) {
     val selectedDevice: UsbDeviceSummary?
@@ -144,6 +145,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         ContextCompat.registerReceiver(app, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         refresh()
         refreshSavedBackups()
+        if (hasLocationPermission()) {
+            refreshGridLocator(showStatus = false)
+        }
     }
 
 
@@ -194,21 +198,35 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             PackageManager.PERMISSION_GRANTED
 
     fun onGridLocatorPermissionDenied() {
-        setStatus(app.getString(R.string.msg_grid_permission_denied), isError = true)
+        _uiState.update {
+            it.copy(
+                locationPermissionGranted = false,
+                locating = false,
+                statusMessage = app.getString(R.string.msg_grid_permission_denied),
+                statusIsError = true,
+            )
+        }
     }
 
-    fun refreshGridLocator() {
-        if (!hasLocationPermission()) {
-            onGridLocatorPermissionDenied()
+    fun refreshGridLocator(showStatus: Boolean = true) {
+        val granted = hasLocationPermission()
+        if (!granted) {
+            _uiState.update { it.copy(locationPermissionGranted = false) }
+            if (showStatus) onGridLocatorPermissionDenied()
             return
         }
         if (_uiState.value.locating) return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                state.copy(
                     locating = true,
-                    statusMessage = app.getString(R.string.msg_grid_locating),
-                    statusIsError = false,
+                    locationPermissionGranted = true,
+                    statusMessage = if (showStatus) {
+                        app.getString(R.string.msg_grid_locating)
+                    } else {
+                        state.statusMessage
+                    },
+                    statusIsError = if (showStatus) false else state.statusIsError,
                 )
             }
             val result = withContext(Dispatchers.IO) {
@@ -216,33 +234,48 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             }
             result.onSuccess { location ->
                 if (location == null) {
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        state.copy(
                             locating = false,
-                            statusMessage = app.getString(R.string.msg_grid_unavailable),
-                            statusIsError = true,
+                            locationPermissionGranted = true,
+                            statusMessage = if (showStatus) {
+                                app.getString(R.string.msg_grid_unavailable)
+                            } else {
+                                state.statusMessage
+                            },
+                            statusIsError = if (showStatus) true else state.statusIsError,
                         )
                     }
                 } else {
                     val grid = MaidenheadLocator.fromLatLon(location.latitude, location.longitude, 6)
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        state.copy(
                             locating = false,
+                            locationPermissionGranted = true,
                             gridLocator = grid,
-                            statusMessage = app.getString(R.string.msg_grid_updated, grid),
-                            statusIsError = false,
+                            statusMessage = if (showStatus) {
+                                app.getString(R.string.msg_grid_updated, grid)
+                            } else {
+                                state.statusMessage
+                            },
+                            statusIsError = if (showStatus) false else state.statusIsError,
                         )
                     }
                 }
             }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    state.copy(
                         locating = false,
-                        statusMessage = app.getString(
-                            R.string.msg_grid_failed,
-                            error.message ?: error.javaClass.simpleName,
-                        ),
-                        statusIsError = true,
+                        locationPermissionGranted = true,
+                        statusMessage = if (showStatus) {
+                            app.getString(
+                                R.string.msg_grid_failed,
+                                error.message ?: error.javaClass.simpleName,
+                            )
+                        } else {
+                            state.statusMessage
+                        },
+                        statusIsError = if (showStatus) true else state.statusIsError,
                     )
                 }
             }
