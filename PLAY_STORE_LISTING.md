@@ -19,7 +19,7 @@ Back up, edit, and restore supported radio configs over USB.
 ## Full description (max 4000 characters)
 
 Ham Config is an offline Android utility for backing up, inspecting, editing,
-and safely restoring amateur radio configurations over a USB programming cable
+and safely restoring configurations of VHF/UHF handheld radios (HTs) over a USB programming cable
 and OTG adapter.
 
 Designed for radio operators who want to configure a handheld without a desktop

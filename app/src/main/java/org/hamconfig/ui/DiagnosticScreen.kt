@@ -2,12 +2,10 @@ package org.hamconfig.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,18 +25,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,15 +56,6 @@ import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.StoredBackup
 import org.hamconfig.usb.UsbDeviceSummary
 
-private enum class AppTab(val labelRes: Int) {
-    RADIO(R.string.tab_radio),
-    EDITOR(R.string.tab_editor),
-    BACKUPS(R.string.tab_backups),
-    DIAGNOSTICS(R.string.tab_diagnostics),
-    ABOUT(R.string.tab_about),
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiagnosticScreen(
     state: DiagnosticUiState,
@@ -98,6 +82,7 @@ fun DiagnosticScreen(
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.RADIO) }
     val radioScrollState = rememberScrollState()
     val editorListState = rememberLazyGridState()
+    val settingsScrollState = rememberScrollState()
     val backupsScrollState = rememberScrollState()
     val diagnosticsScrollState = rememberScrollState()
     val aboutScrollState = rememberScrollState()
@@ -114,139 +99,85 @@ fun DiagnosticScreen(
         selected.driverName != null &&
         state.lastBackup != null
 
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.app_name)) })
-        },
-    ) { contentPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding),
-        ) {
-            val wideLayout = maxWidth >= 840.dp
-            val tabContent: @Composable (Modifier) -> Unit = { modifier ->
-                when (selectedTab) {
-                    AppTab.RADIO -> RadioTabContent(
-                        state = state,
-                        selected = selected,
-                        busy = state.busy,
-                        writeEnabled = writeEnabled,
-                        onRefresh = onRefresh,
-                        onRequestPermission = onRequestPermission,
-                        onSelectRadioModel = onSelectRadioModel,
-                        onReadRadio = onReadRadio,
-                        onWriteBackup = { showWriteConfirmation = true },
-                        onOpenDiagnostics = { selectedTab = AppTab.DIAGNOSTICS },
-                        onOpenEditor = { selectedTab = AppTab.EDITOR },
-                        onRefreshGridLocator = onRefreshGridLocator,
-                        scrollState = radioScrollState,
-                        modifier = modifier,
-                    )
-                    AppTab.EDITOR -> EditorTabContent(
-                        state = state,
-                        onImportCsv = onImportCsv,
-                        onExportCsv = onExportCsv,
-                        onApplyConfiguration = onApplyConfiguration,
-                        onDiscardConfiguration = onDiscardConfiguration,
-                        onEditChannel = { editingChannel = it },
-                        onAddChannel = {
-                            state.configuration?.let { configuration ->
-                                defaultChannel(configuration)?.let { editingChannel = it }
-                            }
-                        },
-                        onEditSetting = { editingSetting = it },
-                        onAddRepeater = { showRepeaterHelper = true },
-                        onOpenRadio = { selectedTab = AppTab.RADIO },
-                        onOpenBackups = { selectedTab = AppTab.BACKUPS },
-                        listState = editorListState,
-                        modifier = modifier,
-                    )
-                    AppTab.BACKUPS -> BackupsTabContent(
-                        state = state,
-                        onLoadBackup = { backup ->
-                            onLoadBackup(backup)
-                            selectedTab = AppTab.RADIO
-                        },
-                        onRefreshBackups = onRefreshBackups,
-                        onManageBackups = { showRemoveBackups = true },
-                        scrollState = backupsScrollState,
-                        modifier = modifier,
-                    )
-                    AppTab.DIAGNOSTICS -> DiagnosticsTabContent(
-                        state = state,
-                        selected = selected,
-                        busy = state.busy,
-                        onRefresh = onRefresh,
-                        onSelectDevice = onSelectDevice,
-                        onRequestPermission = onRequestPermission,
-                        onCheckTransport = onCheckTransport,
-                        onLoopbackTest = onLoopbackTest,
-                        scrollState = diagnosticsScrollState,
-                        modifier = modifier,
-                    )
-                    AppTab.ABOUT -> AboutTabContent(
-                        scrollState = aboutScrollState,
-                        modifier = modifier,
-                    )
-                }
-            }
-
-            if (wideLayout) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Surface(
-                        modifier = Modifier
-                            .width(176.dp)
-                            .fillMaxHeight(),
-                        tonalElevation = 2.dp,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AppTab.entries.forEach { tab ->
-                                if (selectedTab == tab) {
-                                    Button(
-                                        onClick = { selectedTab = tab },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(stringResource(tab.labelRes))
-                                    }
-                                } else {
-                                    OutlinedButton(
-                                        onClick = { selectedTab = tab },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(stringResource(tab.labelRes))
-                                    }
-                                }
-                            }
-                        }
+    HamConfigScaffold(
+        selectedTab = selectedTab,
+        onSelectTab = { selectedTab = it },
+        globalStatus = { GlobalStatus(state) },
+    ) { modifier ->
+        when (selectedTab) {
+            AppTab.RADIO -> RadioTabContent(
+                state = state,
+                selected = selected,
+                busy = state.busy,
+                writeEnabled = writeEnabled,
+                onRefresh = onRefresh,
+                onRequestPermission = onRequestPermission,
+                onSelectRadioModel = onSelectRadioModel,
+                onReadRadio = onReadRadio,
+                onWriteBackup = { showWriteConfirmation = true },
+                onOpenDiagnostics = { selectedTab = AppTab.DIAGNOSTICS },
+                onOpenEditor = { selectedTab = AppTab.EDITOR },
+                onRefreshGridLocator = onRefreshGridLocator,
+                scrollState = radioScrollState,
+                modifier = modifier,
+            )
+            AppTab.EDITOR -> EditorTabContent(
+                state = state,
+                onImportCsv = onImportCsv,
+                onExportCsv = onExportCsv,
+                onApplyConfiguration = onApplyConfiguration,
+                onDiscardConfiguration = onDiscardConfiguration,
+                onEditChannel = { editingChannel = it },
+                onAddChannel = {
+                    state.configuration?.let { configuration ->
+                        defaultChannel(configuration)?.let { editingChannel = it }
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        GlobalStatus(state)
-                        tabContent(Modifier.weight(1f))
-                    }
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    TabRow(selectedTabIndex = selectedTab.ordinal) {
-                        AppTab.entries.forEach { tab ->
-                            Tab(
-                                selected = selectedTab == tab,
-                                onClick = { selectedTab = tab },
-                                text = { Text(stringResource(tab.labelRes)) },
-                            )
-                        }
-                    }
-                    GlobalStatus(state)
-                    tabContent(Modifier.weight(1f))
-                }
-            }
+                },
+                onAddRepeater = { showRepeaterHelper = true },
+                onOpenRadio = { selectedTab = AppTab.RADIO },
+                onOpenBackups = { selectedTab = AppTab.BACKUPS },
+                listState = editorListState,
+                modifier = modifier,
+            )
+            AppTab.SETTINGS -> SettingsTabContent(
+                state = state,
+                onImportCsv = onImportCsv,
+                onExportCsv = onExportCsv,
+                onApplyConfiguration = onApplyConfiguration,
+                onDiscardConfiguration = onDiscardConfiguration,
+                onEditSetting = { editingSetting = it },
+                onOpenRadio = { selectedTab = AppTab.RADIO },
+                onOpenBackups = { selectedTab = AppTab.BACKUPS },
+                scrollState = settingsScrollState,
+                modifier = modifier,
+            )
+            AppTab.BACKUPS -> BackupsTabContent(
+                state = state,
+                onLoadBackup = { backup ->
+                    onLoadBackup(backup)
+                    selectedTab = AppTab.RADIO
+                },
+                onRefreshBackups = onRefreshBackups,
+                onManageBackups = { showRemoveBackups = true },
+                scrollState = backupsScrollState,
+                modifier = modifier,
+            )
+            AppTab.DIAGNOSTICS -> DiagnosticsTabContent(
+                state = state,
+                selected = selected,
+                busy = state.busy,
+                onRefresh = onRefresh,
+                onSelectDevice = onSelectDevice,
+                onRequestPermission = onRequestPermission,
+                onCheckTransport = onCheckTransport,
+                onLoopbackTest = onLoopbackTest,
+                scrollState = diagnosticsScrollState,
+                modifier = modifier,
+            )
+            AppTab.ABOUT -> AboutTabContent(
+                scrollState = aboutScrollState,
+                modifier = modifier,
+            )
         }
     }
 
@@ -692,7 +623,6 @@ private fun EditorTabContent(
     onDiscardConfiguration: () -> Unit,
     onEditChannel: (RadioChannel) -> Unit,
     onAddChannel: () -> Unit,
-    onEditSetting: (RadioSettingField) -> Unit,
     onAddRepeater: () -> Unit,
     onOpenRadio: () -> Unit,
     onOpenBackups: () -> Unit,
@@ -701,37 +631,7 @@ private fun EditorTabContent(
 ) {
     val configuration = state.configuration
     if (configuration == null) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.editor_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.editor_empty_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onOpenRadio, enabled = !state.busy) {
-                            Text(stringResource(R.string.action_go_radio))
-                        }
-                        OutlinedButton(onClick = onOpenBackups, enabled = !state.busy) {
-                            Text(stringResource(R.string.action_go_backups))
-                        }
-                    }
-                }
-            }
-        }
+        EmptyConfiguration(state.busy, onOpenRadio, onOpenBackups, modifier)
         return
     }
 
@@ -756,13 +656,6 @@ private fun EditorTabContent(
                 onExportCsv = onExportCsv,
                 onApply = onApplyConfiguration,
                 onDiscard = onDiscardConfiguration,
-            )
-        }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            EditorSettingsCard(
-                settings = configuration.settings,
-                busy = state.busy,
-                onEditSetting = onEditSetting,
             )
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -796,6 +689,89 @@ private fun EditorTabContent(
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(8.dp)) }
+    }
+}
+
+@Composable
+private fun EmptyConfiguration(
+    busy: Boolean,
+    onOpenRadio: () -> Unit,
+    onOpenBackups: () -> Unit,
+    modifier: Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(UiSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(UiSpacing.screen),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_empty_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.editor_empty_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onOpenRadio, enabled = !busy) {
+                        Text(stringResource(R.string.action_go_radio))
+                    }
+                    OutlinedButton(onClick = onOpenBackups, enabled = !busy) {
+                        Text(stringResource(R.string.action_go_backups))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTabContent(
+    state: DiagnosticUiState,
+    onImportCsv: () -> Unit,
+    onExportCsv: () -> Unit,
+    onApplyConfiguration: () -> Unit,
+    onDiscardConfiguration: () -> Unit,
+    onEditSetting: (RadioSettingField) -> Unit,
+    onOpenRadio: () -> Unit,
+    onOpenBackups: () -> Unit,
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+) {
+    val configuration = state.configuration
+    if (configuration == null) {
+        EmptyConfiguration(state.busy, onOpenRadio, onOpenBackups, modifier)
+        return
+    }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(UiSpacing.screen),
+        verticalArrangement = Arrangement.spacedBy(UiSpacing.section),
+    ) {
+        EditorActionsCard(
+            configuration = configuration,
+            dirty = state.configDirty,
+            busy = state.busy,
+            onImportCsv = onImportCsv,
+            onExportCsv = onExportCsv,
+            onApply = onApplyConfiguration,
+            onDiscard = onDiscardConfiguration,
+        )
+        EditorSettingsCard(
+            settings = configuration.settings,
+            busy = state.busy,
+            onEditSetting = onEditSetting,
+        )
     }
 }
 
@@ -900,72 +876,6 @@ private fun DiagnosticsTabContent(
                 onCheckTransport = onCheckTransport,
                 onLoopbackTest = onLoopbackTest,
             )
-        }
-    }
-}
-
-@Composable
-private fun AboutTabContent(
-    scrollState: ScrollState,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.section_author),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.author_name),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Medium,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.about_callsign_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    BadgeLabel(stringResource(R.string.author_callsign))
-                }
-                Text(
-                    text = stringResource(R.string.author_location),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = stringResource(R.string.about_app_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.about_license),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
         }
     }
 }
