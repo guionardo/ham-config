@@ -1,5 +1,6 @@
 package org.hamconfig.config
 
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 /**
@@ -29,5 +30,49 @@ object FrequencyFormat {
         if (!fraction.all { it.isDigit() } || fraction.length > 6) return null
         val hz = fraction.padEnd(6, '0').toLongOrNull() ?: return null
         return mhz * 1_000_000L + hz
+    }
+}
+
+/**
+ * Localized decimal presentation/parsing for editor inputs. The canonical
+ * CHIRP CSV and codec formatting stay dot-decimal in [FrequencyFormat].
+ */
+object LocalizedDecimal {
+    fun separator(locale: Locale = Locale.getDefault()): Char =
+        DecimalFormatSymbols.getInstance(locale).decimalSeparator
+
+    fun formatFixed(
+        value: Double,
+        decimals: Int,
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val canonical = String.format(Locale.ROOT, "%.${decimals}f", value)
+        val separator = separator(locale)
+        return if (separator == '.') canonical else canonical.replace('.', separator)
+    }
+
+    fun formatMhz(
+        hz: Long,
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val canonical = FrequencyFormat.formatMhz(hz)
+        val separator = separator(locale)
+        return if (separator == '.') canonical else canonical.replace('.', separator)
+    }
+
+    fun parseMhz(
+        text: String,
+        locale: Locale = Locale.getDefault(),
+    ): Long? {
+        val raw = text.trim()
+        if (raw.isEmpty()) return 0L
+        val separator = separator(locale)
+        val normalized = when {
+            separator == '.' -> raw
+            raw.contains(separator) && raw.contains('.') -> return null
+            raw.contains(separator) -> raw.replace(separator, '.')
+            else -> raw
+        }
+        return FrequencyFormat.parseMhz(normalized)
     }
 }

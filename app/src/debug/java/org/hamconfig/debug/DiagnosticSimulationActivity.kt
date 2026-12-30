@@ -5,12 +5,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import org.hamconfig.R
+import org.hamconfig.config.ChannelEditorForm
+import org.hamconfig.config.ChannelMode
+import org.hamconfig.config.Duplex
+import org.hamconfig.config.PowerLevel
 import org.hamconfig.config.RadioCapabilitiesCatalog
 import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioConfiguration
 import org.hamconfig.config.RadioSettingField
+import org.hamconfig.config.ToneMode
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.CableReadiness
+import org.hamconfig.diagnostics.ChannelEditorSession
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.diagnostics.DraftDecisionPrompt
 import org.hamconfig.diagnostics.DraftJournalIssue
@@ -67,10 +73,19 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     onLoadBackup = {},
                     onRefreshBackups = {},
                     onRemoveBackups = {},
-                    onUpdateChannel = {},
-                    onDeleteChannel = {},
+                    onOpenChannelEditor = { _, _ -> },
+                    onUpdateChannelEditorForm = {},
+                    onCloseChannelEditor = {},
+                    onSaveChannel = { _, _ -> false },
+                    onDuplicateChannel = { false },
+                    onDeleteChannel = { false },
                     onUpdateSetting = { _, _ -> },
                     onRefreshGridLocator = {},
+                    initialTab = if (scenario.startsWith("channels") || scenario.startsWith("channel-editor")) {
+                        "channels"
+                    } else {
+                        "radio"
+                    },
                 )
             }
         }
@@ -201,6 +216,44 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     token = 1,
                 ),
             )
+            SCENARIO_CHANNELS_LIST -> base.copy(
+                configuration = sampleChannelsConfiguration(),
+            )
+            SCENARIO_CHANNELS_FULL -> base.copy(
+                configuration = sampleFullConfiguration(),
+            )
+            SCENARIO_CHANNEL_EDITOR -> {
+                val configuration = sampleChannelsConfiguration()
+                val channel = configuration.channelByLocation.getValue(12)
+                val form = ChannelEditorForm.fromChannel(channel, configuration.capabilities)
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
+                    channelEditor = ChannelEditorSession(
+                        originalLocation = 12,
+                        initialChannel = channel,
+                        form = form,
+                        initialForm = form,
+                    ),
+                )
+            }
+            SCENARIO_CHANNEL_EDITOR_CONFLICT -> {
+                val configuration = sampleChannelsConfiguration()
+                val channel = configuration.channelByLocation.getValue(12)
+                val form = ChannelEditorForm.fromChannel(channel, configuration.capabilities)
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
+                    channelEditor = ChannelEditorSession(
+                        originalLocation = 12,
+                        initialChannel = channel,
+                        form = form.copy(locationText = "4", name = "TOO-LONG-NAME"),
+                        initialForm = form,
+                    ),
+                )
+            }
             else -> base
         }
     }
@@ -237,6 +290,117 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                 sourceFileName = summary.imageFileName,
             ),
             simulated = true,
+        )
+    }
+
+    private fun sampleChannelsConfiguration(): RadioConfiguration {
+        val model = RadioModel.BAOFENG_UV5R
+        val capabilities = RadioCapabilitiesCatalog.forModel(model)
+        return RadioConfiguration(
+            model = model,
+            capabilities = capabilities,
+            channels = listOf(
+                RadioChannel(
+                    location = 0,
+                    name = "CALL146",
+                    rxFrequencyHz = 146_520_000L,
+                    mode = ChannelMode.FM,
+                    tuningStepKhz = 5.0,
+                    power = PowerLevel.HIGH,
+                    comment = "Simplex calling",
+                ),
+                RadioChannel(
+                    location = 1,
+                    name = "RPT2M",
+                    rxFrequencyHz = 147_000_000L,
+                    duplex = Duplex.PLUS,
+                    offsetHz = 600_000L,
+                    toneMode = ToneMode.TONE,
+                    txToneHz = 100.0,
+                    mode = ChannelMode.NFM,
+                    tuningStepKhz = 5.0,
+                    power = PowerLevel.LOW,
+                    skip = true,
+                ),
+                RadioChannel(
+                    location = 4,
+                    name = "UHF446",
+                    rxFrequencyHz = 446_000_000L,
+                    duplex = Duplex.MINUS,
+                    offsetHz = 5_000_000L,
+                    toneMode = ToneMode.TSQL,
+                    txToneHz = 88.5,
+                    rxToneHz = 88.5,
+                    mode = ChannelMode.FM,
+                    tuningStepKhz = 12.5,
+                    power = PowerLevel.HIGH,
+                    comment = "UHF repeater",
+                ),
+                RadioChannel(
+                    location = 7,
+                    name = "DCS445",
+                    rxFrequencyHz = 445_000_000L,
+                    toneMode = ToneMode.DTCS,
+                    dtcsCode = 23,
+                    rxDtcsCode = 23,
+                    dtcsPolarity = "NR",
+                    mode = ChannelMode.NFM,
+                    tuningStepKhz = 12.5,
+                    power = PowerLevel.LOW,
+                ),
+                RadioChannel(
+                    location = 12,
+                    name = "SPLIT",
+                    rxFrequencyHz = 145_500_000L,
+                    duplex = Duplex.SPLIT,
+                    offsetHz = 445_500_000L,
+                    toneMode = ToneMode.CROSS,
+                    crossMode = "Tone->DTCS",
+                    txToneHz = 88.5,
+                    rxToneHz = 88.5,
+                    dtcsCode = 23,
+                    rxDtcsCode = 25,
+                    dtcsPolarity = "NN",
+                    mode = ChannelMode.FM,
+                    tuningStepKhz = 5.0,
+                    power = PowerLevel.HIGH,
+                ),
+                RadioChannel(
+                    location = 127,
+                    name = "END",
+                    rxFrequencyHz = 439_000_000L,
+                    duplex = Duplex.OFF,
+                    mode = ChannelMode.NFM,
+                    tuningStepKhz = 5.0,
+                    power = PowerLevel.LOW,
+                ),
+            ),
+            settings = listOf(
+                RadioSettingField("squelch", "Squelch", 3, 0, 9),
+                RadioSettingField("backlight_timeout", "Backlight timeout", 5, 0, 24, "s"),
+                RadioSettingField("beep", "Keypad beep", 1, 0, 1),
+            ),
+        )
+    }
+
+    private fun sampleFullConfiguration(): RadioConfiguration {
+        val model = RadioModel.BAOFENG_UV5R
+        val capabilities = RadioCapabilitiesCatalog.forModel(model)
+        val channels = capabilities.locationRange.map { location ->
+            RadioChannel(
+                location = location,
+                name = "CH${location.toString().padStart(3, '0')}",
+                rxFrequencyHz = if (location % 2 == 0) 146_520_000L else 446_000_000L,
+                mode = ChannelMode.FM,
+                tuningStepKhz = 5.0,
+                power = PowerLevel.HIGH,
+            )
+        }
+        return RadioConfiguration(
+            model = model,
+            capabilities = capabilities,
+            channels = channels,
+            settings = listOf(RadioSettingField("squelch", "Squelch", 3, 0, 9)),
         )
     }
 
@@ -300,5 +464,9 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         private const val SCENARIO_DRAFT_UNRECOVERABLE = "draft-unrecoverable"
         private const val SCENARIO_READ_FAILED = "read-failed"
         private const val SCENARIO_WRITE_VERIFIED = "write-verified"
+        private const val SCENARIO_CHANNELS_LIST = "channels-list"
+        private const val SCENARIO_CHANNELS_FULL = "channels-full"
+        private const val SCENARIO_CHANNEL_EDITOR = "channel-editor"
+        private const val SCENARIO_CHANNEL_EDITOR_CONFLICT = "channel-editor-conflict"
     }
 }

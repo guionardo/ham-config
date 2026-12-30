@@ -34,6 +34,7 @@ object DiagnosticStateTransitions {
             ),
             writeConfirmation = null,
             draftPersistenceError = null,
+            channelEditor = null,
         )
     }
 
@@ -49,5 +50,6 @@ object DiagnosticStateTransitions {
         operation = OperationState(),
         writeConfirmation = null,
         draftPersistenceError = null,
+        channelEditor = null,
     )
 }

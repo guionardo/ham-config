@@ -33,17 +33,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.hamconfig.R
 import org.hamconfig.diagnostics.DraftJournalIssue
+import org.hamconfig.config.ChannelListRules
 import org.hamconfig.config.ChannelMode
 import org.hamconfig.config.ConfigSettingIds
 import org.hamconfig.config.ConfigValidationIssue
 import org.hamconfig.config.Duplex
 import org.hamconfig.config.FrequencyFormat
+import org.hamconfig.config.LocalizedDecimal
 import org.hamconfig.config.PowerLevel
 import org.hamconfig.config.RadioCapabilities
 import org.hamconfig.config.RadioChannel
@@ -212,6 +215,7 @@ fun EditorSettingsCard(
 @Composable
 fun EditorChannelsHeader(
     channelCount: Int,
+    capacity: Int,
     canAddChannel: Boolean,
     busy: Boolean,
     onAddChannel: () -> Unit,
@@ -226,7 +230,7 @@ fun EditorChannelsHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.section_channels, channelCount),
+                text = stringResource(R.string.section_channels_capacity, channelCount, capacity),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -237,6 +241,13 @@ fun EditorChannelsHeader(
             ) {
                 Text(stringResource(R.string.action_add_channel))
             }
+        }
+        if (!canAddChannel) {
+            Text(
+                text = stringResource(R.string.channel_memory_full, capacity),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
         OutlinedButton(
             onClick = onAddRepeater,
@@ -251,6 +262,7 @@ fun EditorChannelsHeader(
 @Composable
 fun EditorChannelRow(
     channel: RadioChannel,
+    positionLabel: String,
     busy: Boolean,
     onClick: () -> Unit,
 ) {
@@ -266,7 +278,7 @@ fun EditorChannelRow(
             Text(
                 text = stringResource(
                     R.string.channel_row_title,
-                    channel.location,
+                    positionLabel,
                     channel.name.ifBlank {
                         stringResource(R.string.channel_unnamed)
                     },
@@ -274,310 +286,11 @@ fun EditorChannelRow(
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                text = channelSummary(channel),
+                text = channelSummary(channel, LocalConfiguration.current.locales[0]),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ChannelEditDialog(
-    channel: RadioChannel,
-    isNew: Boolean,
-    allChannels: List<RadioChannel>,
-    capabilities: RadioCapabilities,
-    onDismiss: () -> Unit,
-    onSave: (RadioChannel) -> Unit,
-    onDelete: () -> Unit,
-) {
-    var locationText by rememberSaveable { mutableStateOf(channel.location.toString()) }
-    var name by rememberSaveable { mutableStateOf(channel.name) }
-    var rxMhz by rememberSaveable { mutableStateOf(formatMhz(channel.rxFrequencyHz)) }
-    var offsetMhz by rememberSaveable { mutableStateOf(formatMhz(channel.offsetHz)) }
-    var txToneText by rememberSaveable { mutableStateOf(formatTone(channel.txToneHz)) }
-    var rxToneText by rememberSaveable { mutableStateOf(formatTone(channel.rxToneHz)) }
-    var dtcsText by rememberSaveable { mutableStateOf(channel.dtcsCode.toString()) }
-    var rxDtcsText by rememberSaveable { mutableStateOf(channel.rxDtcsCode.toString()) }
-    var polarity by rememberSaveable { mutableStateOf(channel.dtcsPolarity) }
-    var crossMode by rememberSaveable { mutableStateOf(channel.crossMode) }
-    var stepText by rememberSaveable { mutableStateOf(formatStep(channel.tuningStepKhz)) }
-    var comment by rememberSaveable { mutableStateOf(channel.comment) }
-    var duplex by remember { mutableStateOf(channel.duplex) }
-    var toneMode by remember { mutableStateOf(channel.toneMode) }
-    var mode by remember { mutableStateOf(channel.mode) }
-    var power by remember { mutableStateOf(channel.power) }
-    var skip by remember { mutableStateOf(channel.skip) }
-    var errorText by rememberSaveable { mutableStateOf<String?>(null) }
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
-
-    val duplexOptions = listOf(
-        Duplex.SIMPLEX to stringResource(R.string.duplex_simplex),
-        Duplex.PLUS to stringResource(R.string.duplex_plus),
-        Duplex.MINUS to stringResource(R.string.duplex_minus),
-        Duplex.SPLIT to stringResource(R.string.duplex_split),
-        Duplex.OFF to stringResource(R.string.duplex_off),
-    )
-    val toneOptions = listOf(
-        ToneMode.NONE to stringResource(R.string.tone_none),
-        ToneMode.TONE to stringResource(R.string.tone_tone),
-        ToneMode.TSQL to stringResource(R.string.tone_tsql),
-        ToneMode.DTCS to stringResource(R.string.tone_dtcs),
-        ToneMode.CROSS to stringResource(R.string.tone_cross),
-    )
-    val polarityOptions = listOf("NN", "NR", "RN", "RR")
-    val modeOptions = capabilities.modes.map { it to it.csvValue }
-    val powerOptions = capabilities.powerOptions.map { option ->
-        option.level to "${option.level.csvLabel} ${option.watts} W"
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                stringResource(
-                    if (isNew) R.string.dialog_add_channel else R.string.dialog_edit_channel,
-                ),
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 560.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = locationText,
-                    onValueChange = { locationText = it },
-                    label = { Text(stringResource(R.string.field_location)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.field_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = rxMhz,
-                    onValueChange = { rxMhz = it },
-                    label = { Text(stringResource(R.string.field_rx_frequency_mhz)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.field_duplex),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                ChoiceChips(options = duplexOptions, selected = duplex, onSelect = { duplex = it })
-                OutlinedTextField(
-                    value = offsetMhz,
-                    onValueChange = { offsetMhz = it },
-                    label = { Text(stringResource(R.string.field_offset_mhz)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.field_tone_mode),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                ChoiceChips(options = toneOptions, selected = toneMode, onSelect = { toneMode = it })
-                OutlinedTextField(
-                    value = txToneText,
-                    onValueChange = { txToneText = it },
-                    label = { Text(stringResource(R.string.field_tx_tone_hz)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = rxToneText,
-                    onValueChange = { rxToneText = it },
-                    label = { Text(stringResource(R.string.field_rx_tone_hz)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = dtcsText,
-                    onValueChange = { dtcsText = it },
-                    label = { Text(stringResource(R.string.field_dtcs_code)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = rxDtcsText,
-                    onValueChange = { rxDtcsText = it },
-                    label = { Text(stringResource(R.string.field_rx_dtcs_code)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.field_dtcs_polarity),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                ChoiceChips(
-                    options = polarityOptions.map { it to it },
-                    selected = polarity,
-                    onSelect = { polarity = it },
-                )
-                OutlinedTextField(
-                    value = crossMode,
-                    onValueChange = { crossMode = it },
-                    label = { Text(stringResource(R.string.field_cross_mode)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.field_mode),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                ChoiceChips(options = modeOptions, selected = mode, onSelect = { mode = it })
-                OutlinedTextField(
-                    value = stepText,
-                    onValueChange = { stepText = it },
-                    label = { Text(stringResource(R.string.field_tuning_step_khz)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.field_power),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                ChoiceChips(options = powerOptions, selected = power, onSelect = { power = it })
-                Text(
-                    text = stringResource(R.string.field_skip),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                val scanLabel = stringResource(R.string.skip_scan)
-                val skipLabel = stringResource(R.string.skip_skip)
-                ChoiceChips(
-                    options = listOf(false to scanLabel, true to skipLabel),
-                    selected = skip,
-                    onSelect = { skip = it },
-                )
-                OutlinedTextField(
-                    value = comment,
-                    onValueChange = { comment = it },
-                    label = { Text(stringResource(R.string.field_comment)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                errorText?.let { message ->
-                    Text(
-                        text = message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (!isNew) {
-                    TextButton(
-                        onClick = { confirmDelete = true },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.action_delete))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    errorText = null
-                    val location = locationText.trim().toIntOrNull()
-                    val rx = parseMhz(rxMhz)
-                    val offset = parseMhz(offsetMhz)
-                    val txTone = txToneText.trim().toDoubleOrNull()
-                    val rxTone = rxToneText.trim().toDoubleOrNull()
-                    val dtcs = dtcsText.trim().toIntOrNull()
-                    val rxDtcs = rxDtcsText.trim().toIntOrNull()
-                    val step = stepText.trim().toDoubleOrNull()
-                    if (location == null || rx == null || offset == null || txTone == null ||
-                        rxTone == null || dtcs == null || rxDtcs == null || step == null
-                    ) {
-                        errorText = "Enter valid numbers for location, frequency, offset, tones, DTCS, and step."
-                        return@TextButton
-                    }
-                    val candidate = channel.copy(
-                        location = location,
-                        name = name.trimEnd(),
-                        rxFrequencyHz = rx,
-                        duplex = duplex,
-                        offsetHz = offset,
-                        toneMode = toneMode,
-                        txToneHz = txTone,
-                        rxToneHz = rxTone,
-                        dtcsCode = dtcs,
-                        rxDtcsCode = rxDtcs,
-                        dtcsPolarity = polarity,
-                        crossMode = crossMode.trim(),
-                        mode = mode,
-                        tuningStepKhz = step,
-                        skip = skip,
-                        power = power,
-                        comment = comment.trim(),
-                    )
-                    val issues = mutableListOf<ConfigValidationIssue>()
-                    issues += RadioConfigurationValidator.validateChannels(
-                        capabilities,
-                        listOf(candidate),
-                    )
-                    if (location != channel.location &&
-                        allChannels.any { it.location == location }
-                    ) {
-                        issues += ConfigValidationIssue(
-                            "Channel $location",
-                            "location is already in use",
-                        )
-                    }
-                    if (issues.isNotEmpty()) {
-                        errorText = issues.joinToString("\n") { it.message }
-                    } else {
-                        onSave(candidate)
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.action_save_channel))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.dialog_delete_channel)) },
-            text = {
-                Text(stringResource(R.string.dialog_delete_channel_message, channel.location))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        onDelete()
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text(stringResource(R.string.action_confirm_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
-                    Text(stringResource(R.string.action_cancel_delete))
-                }
-            },
-        )
     }
 }
 
@@ -660,24 +373,8 @@ private fun <T> ChoiceChips(
     }
 }
 
-fun defaultChannel(configuration: RadioConfiguration): RadioChannel? {
-    val location = configuration.capabilities.locationRange.firstOrNull {
-        it !in configuration.channelByLocation
-    } ?: return null
-    val capabilities = configuration.capabilities
-    val defaultMode = capabilities.modes.firstOrNull { it == ChannelMode.FM }
-        ?: capabilities.modes.first()
-    val defaultStep = capabilities.tuningStepsKhz.firstOrNull { kotlin.math.abs(it - 5.0) < 0.001 }
-        ?: capabilities.tuningStepsKhz.first()
-    return RadioChannel(
-        location = location,
-        name = "",
-        rxFrequencyHz = 146_520_000L,
-        mode = defaultMode,
-        tuningStepKhz = defaultStep,
-        power = capabilities.powerOptions.first().level,
-    )
-}
+fun defaultChannel(configuration: RadioConfiguration): RadioChannel? =
+    ChannelListRules.defaultChannel(configuration)
 
 private fun settingValueLabel(setting: RadioSettingField): String = when {
     setting.isBoolean -> if (setting.value != 0) "On" else "Off"
@@ -685,20 +382,20 @@ private fun settingValueLabel(setting: RadioSettingField): String = when {
     else -> setting.value.toString()
 }
 
-private fun channelSummary(channel: RadioChannel): String {
-    val frequency = "${formatMhz(channel.rxFrequencyHz)} MHz"
+private fun channelSummary(channel: RadioChannel, locale: Locale = Locale.getDefault()): String {
+    val frequency = "${LocalizedDecimal.formatMhz(channel.rxFrequencyHz, locale)} MHz"
     val tone = when (channel.toneMode) {
         ToneMode.NONE -> ""
-        ToneMode.TONE -> "Tone ${formatTone(channel.txToneHz)}"
-        ToneMode.TSQL -> "TSQL ${formatTone(channel.txToneHz)}"
+        ToneMode.TONE -> "Tone ${LocalizedDecimal.formatFixed(channel.txToneHz, 1, locale)}"
+        ToneMode.TSQL -> "TSQL ${LocalizedDecimal.formatFixed(channel.txToneHz, 1, locale)}"
         ToneMode.DTCS -> "DTCS ${channel.dtcsCode}"
         ToneMode.CROSS -> channel.crossMode
     }
     val duplex = when (channel.duplex) {
         Duplex.SIMPLEX -> ""
-        Duplex.PLUS -> "+${formatMhz(channel.offsetHz)} MHz"
-        Duplex.MINUS -> "-${formatMhz(channel.offsetHz)} MHz"
-        Duplex.SPLIT -> "split ${formatMhz(channel.offsetHz)} MHz"
+        Duplex.PLUS -> "+${LocalizedDecimal.formatMhz(channel.offsetHz, locale)} MHz"
+        Duplex.MINUS -> "-${LocalizedDecimal.formatMhz(channel.offsetHz, locale)} MHz"
+        Duplex.SPLIT -> "split ${LocalizedDecimal.formatMhz(channel.offsetHz, locale)} MHz"
         Duplex.OFF -> "TX off"
     }
     return buildList {

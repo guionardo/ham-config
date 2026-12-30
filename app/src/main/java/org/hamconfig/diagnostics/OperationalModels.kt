@@ -1,5 +1,7 @@
 package org.hamconfig.diagnostics
 
+import org.hamconfig.config.ChannelEditorForm
+import org.hamconfig.config.RadioChannel
 import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.usb.UsbDeviceSummary
@@ -60,6 +62,16 @@ data class DraftDecisionPrompt(
     val actionId: Long,
     val description: String,
 )
+
+data class ChannelEditorSession(
+    val originalLocation: Int?,
+    val initialChannel: RadioChannel,
+    val form: ChannelEditorForm,
+    val initialForm: ChannelEditorForm,
+) {
+    val isDirty: Boolean
+        get() = form != initialForm
+}
 
 data class WriteConfirmation(
     val id: Long,

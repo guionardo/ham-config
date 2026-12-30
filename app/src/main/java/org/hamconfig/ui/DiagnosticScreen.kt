@@ -38,8 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.hamconfig.R
+import org.hamconfig.config.ChannelEditorForm
+import org.hamconfig.config.ChannelEditorRules
+import org.hamconfig.config.ChannelFilter
+import org.hamconfig.config.ChannelListRules
+import org.hamconfig.config.ChannelSort
 import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioSettingField
 import org.hamconfig.diagnostics.BackupSummary
@@ -88,12 +95,17 @@ fun DiagnosticScreen(
     onLoadBackup: (StoredBackup) -> Unit,
     onRefreshBackups: () -> Unit,
     onRemoveBackups: (List<StoredBackup>) -> Unit,
-    onUpdateChannel: (RadioChannel) -> Unit,
-    onDeleteChannel: (Int) -> Unit,
+    onOpenChannelEditor: (RadioChannel, Int?) -> Unit,
+    onUpdateChannelEditorForm: (ChannelEditorForm) -> Unit,
+    onCloseChannelEditor: () -> Unit,
+    onSaveChannel: (Int?, RadioChannel) -> Boolean,
+    onDuplicateChannel: (RadioChannel) -> Boolean,
+    onDeleteChannel: (Int) -> Boolean,
     onUpdateSetting: (String, Int) -> Unit,
     onRefreshGridLocator: () -> Unit,
+    initialTab: String = "radio",
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(AppTab.RADIO) }
+    var selectedTab by rememberSaveable { mutableStateOf(tabFromKey(initialTab)) }
     val radioScrollState = rememberScrollState()
     val editorListState = rememberLazyGridState()
     val settingsScrollState = rememberScrollState()
@@ -102,8 +114,31 @@ fun DiagnosticScreen(
     val aboutScrollState = rememberScrollState()
     var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
     var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
-    var editingChannel by remember { mutableStateOf<RadioChannel?>(null) }
     var editingSetting by remember { mutableStateOf<RadioSettingField?>(null) }
+    var channelQuery by rememberSaveable { mutableStateOf("") }
+    var channelFilterName by rememberSaveable { mutableStateOf(ChannelFilter.ALL.name) }
+    var channelSortName by rememberSaveable { mutableStateOf(ChannelSort.POSITION.name) }
+    var channelSortAscending by rememberSaveable { mutableStateOf(true) }
+    var showEditorDiscardDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingEditorExitTabName by rememberSaveable { mutableStateOf<String?>(null) }
+    val channelFilter = ChannelFilter.valueOf(channelFilterName)
+    val channelSort = ChannelSort.valueOf(channelSortName)
+    val editorSession = state.channelEditor
+
+    fun requestEditorExit(targetTab: AppTab? = null) {
+        val session = state.channelEditor
+        if (session == null || !session.isDirty) {
+            if (session != null) onCloseChannelEditor()
+            if (targetTab != null) selectedTab = targetTab
+        } else {
+            pendingEditorExitTabName = targetTab?.name
+            showEditorDiscardDialog = true
+        }
+    }
+
+    BackHandler(enabled = selectedTab == AppTab.EDITOR && state.channelEditor != null) {
+        requestEditorExit()
+    }
     val selected = state.selectedDevice
     val writeEnabled = !state.busy &&
         !state.configDirty &&
@@ -117,7 +152,13 @@ fun DiagnosticScreen(
 
     HamConfigScaffold(
         selectedTab = selectedTab,
-        onSelectTab = { selectedTab = it },
+        onSelectTab = { target ->
+            if (selectedTab == AppTab.EDITOR && state.channelEditor != null && target != AppTab.EDITOR) {
+                requestEditorExit(target)
+            } else {
+                selectedTab = target
+            }
+        },
         globalStatus = {
             GlobalStatus(
                 state = state,
@@ -149,26 +190,62 @@ fun DiagnosticScreen(
                 scrollState = radioScrollState,
                 modifier = modifier,
             )
-            AppTab.EDITOR -> EditorTabContent(
-                state = state,
-                onRetryDraftPersistence = onRetryDraftPersistence,
-                onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
-                onImportCsv = onImportCsv,
-                onExportCsv = onExportCsv,
-                onApplyConfiguration = onApplyConfiguration,
-                onDiscardConfiguration = onDiscardConfiguration,
-                onEditChannel = { editingChannel = it },
-                onAddChannel = {
-                    state.configuration?.let { configuration ->
-                        defaultChannel(configuration)?.let { editingChannel = it }
-                    }
-                },
-                onAddRepeater = { showRepeaterHelper = true },
-                onOpenRadio = { selectedTab = AppTab.RADIO },
-                onOpenBackups = { selectedTab = AppTab.BACKUPS },
-                listState = editorListState,
-                modifier = modifier,
-            )
+            AppTab.EDITOR -> {
+                val configuration = state.configuration
+                if (editorSession != null && configuration != null) {
+                    ChannelEditorScreen(
+                        configuration = configuration,
+                        form = editorSession.form,
+                        originalLocation = editorSession.originalLocation,
+                        busy = state.busy,
+                        onFormChange = onUpdateChannelEditorForm,
+                        onBack = { requestEditorExit() },
+                        onSave = { candidate ->
+                            onSaveChannel(editorSession.originalLocation, candidate)
+                        },
+                        onDuplicate = { candidate ->
+                            if (onDuplicateChannel(candidate)) onCloseChannelEditor()
+                        },
+                        onDelete = {
+                            editorSession.originalLocation?.let { location ->
+                                if (onDeleteChannel(location)) onCloseChannelEditor()
+                            }
+                        },
+                        modifier = modifier,
+                    )
+                } else {
+                    EditorTabContent(
+                        state = state,
+                        query = channelQuery,
+                        onQueryChange = { channelQuery = it },
+                        filter = channelFilter,
+                        onFilterChange = { channelFilterName = it.name },
+                        sort = channelSort,
+                        onSortChange = { channelSortName = it.name },
+                        ascending = channelSortAscending,
+                        onToggleSortDirection = { channelSortAscending = !channelSortAscending },
+                        onRetryDraftPersistence = onRetryDraftPersistence,
+                        onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
+                        onImportCsv = onImportCsv,
+                        onExportCsv = onExportCsv,
+                        onApplyConfiguration = onApplyConfiguration,
+                        onDiscardConfiguration = onDiscardConfiguration,
+                        onEditChannel = { channel -> onOpenChannelEditor(channel, channel.location) },
+                        onAddChannel = {
+                            configuration?.let { current ->
+                                ChannelListRules.defaultChannel(current)?.let { channel ->
+                                    onOpenChannelEditor(channel, null)
+                                }
+                            }
+                        },
+                        onAddRepeater = { showRepeaterHelper = true },
+                        onOpenRadio = { selectedTab = AppTab.RADIO },
+                        onOpenBackups = { selectedTab = AppTab.BACKUPS },
+                        listState = editorListState,
+                        modifier = modifier,
+                    )
+                }
+            }
             AppTab.SETTINGS -> SettingsTabContent(
                 state = state,
                 onRetryDraftPersistence = onRetryDraftPersistence,
@@ -214,25 +291,6 @@ fun DiagnosticScreen(
     }
 
     val configuration = state.configuration
-    editingChannel?.let { channel ->
-        if (configuration != null) {
-            ChannelEditDialog(
-                channel = channel,
-                isNew = configuration.channelByLocation[channel.location] == null,
-                allChannels = configuration.channels,
-                capabilities = configuration.capabilities,
-                onDismiss = { editingChannel = null },
-                onSave = { updated ->
-                    onUpdateChannel(updated)
-                    editingChannel = null
-                },
-                onDelete = {
-                    onDeleteChannel(channel.location)
-                    editingChannel = null
-                },
-            )
-        }
-    }
     editingSetting?.let { setting ->
         SettingEditDialog(
             setting = setting,
@@ -255,8 +313,7 @@ fun DiagnosticScreen(
                 onRefreshGridLocator = onRefreshGridLocator,
                 onDismiss = { showRepeaterHelper = false },
                 onSave = { channel ->
-                    onUpdateChannel(channel)
-                    showRepeaterHelper = false
+                    if (onSaveChannel(null, channel)) showRepeaterHelper = false
                 },
             )
         }
@@ -411,6 +468,69 @@ fun DiagnosticScreen(
                     enabled = !state.busy,
                 ) {
                     Text(stringResource(R.string.action_cancel_recovery))
+                }
+            },
+        )
+    }
+
+    if (showEditorDiscardDialog && state.channelEditor != null && configuration != null) {
+        val locale = LocalConfiguration.current.locales[0]
+        val session = state.channelEditor
+        val analysis = ChannelEditorRules.analyze(
+            form = session.form,
+            configuration = configuration,
+            originalLocation = session.originalLocation,
+            locale = locale,
+        )
+        AlertDialog(
+            onDismissRequest = {
+                showEditorDiscardDialog = false
+                pendingEditorExitTabName = null
+            },
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            text = { Text(stringResource(R.string.editor_discard_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = pendingEditorExitTabName?.let { AppTab.valueOf(it) }
+                        showEditorDiscardDialog = false
+                        pendingEditorExitTabName = null
+                        onCloseChannelEditor()
+                        if (target != null) selectedTab = target
+                    },
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.action_discard_and_leave))
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (analysis.isValid) {
+                        TextButton(
+                            onClick = {
+                                val candidate = analysis.candidate
+                                if (candidate != null &&
+                                    onSaveChannel(session.originalLocation, candidate)
+                                ) {
+                                    val target = pendingEditorExitTabName?.let { AppTab.valueOf(it) }
+                                    showEditorDiscardDialog = false
+                                    pendingEditorExitTabName = null
+                                    if (target != null) selectedTab = target
+                                }
+                            },
+                            enabled = !state.busy,
+                        ) {
+                            Text(stringResource(R.string.action_save_and_leave))
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            showEditorDiscardDialog = false
+                            pendingEditorExitTabName = null
+                        },
+                    ) {
+                        Text(stringResource(R.string.action_keep_editing))
+                    }
                 }
             },
         )
@@ -886,6 +1006,14 @@ private fun CurrentBackupCard(
 @Composable
 private fun EditorTabContent(
     state: DiagnosticUiState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    filter: ChannelFilter,
+    onFilterChange: (ChannelFilter) -> Unit,
+    sort: ChannelSort,
+    onSortChange: (ChannelSort) -> Unit,
+    ascending: Boolean,
+    onToggleSortDirection: () -> Unit,
     onRetryDraftPersistence: () -> Unit,
     onDiscardUnresolvedDraftJournal: () -> Unit,
     onImportCsv: () -> Unit,
@@ -906,10 +1034,17 @@ private fun EditorTabContent(
         return
     }
 
-    val channels = configuration.channels.sortedBy { it.location }
-    val canAddChannel = configuration.capabilities.locationRange.any {
-        it !in configuration.channelByLocation
-    }
+    val channels = configuration.channels
+    val filteredChannels = ChannelListRules.filterChannels(
+        capabilities = configuration.capabilities,
+        channels = channels,
+        query = query,
+        filter = filter,
+        sort = sort,
+        ascending = ascending,
+    )
+    val capacity = ChannelListRules.capacity(configuration.capabilities)
+    val canAddChannel = ChannelListRules.firstFreeLocation(configuration) != null
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 280.dp),
         state = listState,
@@ -937,11 +1072,29 @@ private fun EditorTabContent(
         item(span = { GridItemSpan(maxLineSpan) }) {
             EditorChannelsHeader(
                 channelCount = channels.size,
+                capacity = capacity,
                 canAddChannel = canAddChannel,
                 busy = state.busy,
                 onAddChannel = onAddChannel,
                 onAddRepeater = onAddRepeater,
             )
+        }
+        if (channels.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ChannelListControlsCard(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    filter = filter,
+                    onFilterChange = onFilterChange,
+                    sort = sort,
+                    onSortChange = onSortChange,
+                    ascending = ascending,
+                    onToggleDirection = onToggleSortDirection,
+                    totalCount = channels.size,
+                    shownCount = filteredChannels.size,
+                    busy = state.busy,
+                )
+            }
         }
         if (channels.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -951,14 +1104,26 @@ private fun EditorTabContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else if (filteredChannels.isEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    text = stringResource(R.string.channel_no_matches),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
             items(
-                items = channels,
+                items = filteredChannels,
                 key = { it.location },
                 contentType = { "channel" },
             ) { channel ->
                 EditorChannelRow(
                     channel = channel,
+                    positionLabel = ChannelListRules.formatPosition(
+                        channel.location,
+                        configuration.capabilities,
+                    ),
                     busy = state.busy,
                     onClick = { onEditChannel(channel) },
                 )
@@ -966,6 +1131,15 @@ private fun EditorTabContent(
         }
         item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(8.dp)) }
     }
+}
+
+private fun tabFromKey(key: String): AppTab = when (key.trim().lowercase()) {
+    "channels", "editor" -> AppTab.EDITOR
+    "settings" -> AppTab.SETTINGS
+    "backups" -> AppTab.BACKUPS
+    "diagnostics" -> AppTab.DIAGNOSTICS
+    "about" -> AppTab.ABOUT
+    else -> AppTab.RADIO
 }
 
 @Composable
