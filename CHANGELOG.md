@@ -32,7 +32,8 @@ First open-source release.
 - Added an About tab with author information for Guionardo Furlan (PU5AGE),
   Blumenau, Santa Catarina, Brazil.
 - GitHub Actions CI for pull requests and tag-triggered APK release workflow
-  with optional release-keystore signing and SHA-256 release checksums.
+  with optional release-keystore signing, SHA-256 release checksums, and
+  Sigstore build-provenance attestations.
 - Deterministic JVM tests, synthetic protocol fixtures, hardware validation
   reports, supported-hardware documentation, release checklist, and licensing
   notices.
