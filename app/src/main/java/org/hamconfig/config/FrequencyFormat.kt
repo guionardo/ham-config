@@ -29,7 +29,14 @@ object FrequencyFormat {
         val fraction = if (parts.size == 2) parts[1] else ""
         if (!fraction.all { it.isDigit() } || fraction.length > 6) return null
         val hz = fraction.padEnd(6, '0').toLongOrNull() ?: return null
-        return mhz * 1_000_000L + hz
+        return checkedCombineMhz(mhz, hz)
+    }
+
+    internal fun checkedCombineMhz(mhz: Long, fractionHz: Long): Long? {
+        if (mhz < 0L || fractionHz < 0L || fractionHz >= 1_000_000L) return null
+        val maxMhz = (Long.MAX_VALUE - fractionHz) / 1_000_000L
+        if (mhz > maxMhz) return null
+        return mhz * 1_000_000L + fractionHz
     }
 }
 

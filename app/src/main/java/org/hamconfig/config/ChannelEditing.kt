@@ -328,9 +328,13 @@ object ChannelEditorRules {
             fieldIssues.getOrPut(field) { mutableListOf() } += message
         }
 
-        val location = form.locationText.trim().toIntOrNull()
+        val location = parseMemoryPosition(form.locationText)
         if (location == null) {
-            addIssue(ChannelEditorField.POSITION, "Memory position", "enter a whole number")
+            addIssue(
+                ChannelEditorField.POSITION,
+                "Memory position",
+                "enter a whole number without sign or decimal point",
+            )
         }
         val rx = LocalizedDecimal.parseMhz(form.rxFrequencyText, locale)
         if (rx == null) {
@@ -390,7 +394,8 @@ object ChannelEditorRules {
         val positionDisplay = when {
             location == null -> form.locationText.trim().ifEmpty { "--" }
             location in capabilities.locationRange -> ChannelListRules.formatPosition(location, capabilities)
-            else -> location.toString().padStart(capabilities.locationRange.last.toString().length, '0')
+            location >= 0 -> location.toString().padStart(capabilities.locationRange.last.toString().length, '0')
+            else -> location.toString()
         }
         val txDisabled = form.duplex == Duplex.OFF
         return ChannelEditorAnalysis(
@@ -427,6 +432,12 @@ object ChannelEditorRules {
             lower.contains("comment") -> ChannelEditorField.COMMENT
             else -> ChannelEditorField.GENERAL
         }
+    }
+
+    fun parseMemoryPosition(text: String): Int? {
+        val trimmed = text.trim()
+        if (!Regex("-?[0-9]+").matches(trimmed)) return null
+        return trimmed.toIntOrNull()
     }
 
     fun formatToneLabel(hz: Double, locale: Locale = Locale.getDefault()): String =

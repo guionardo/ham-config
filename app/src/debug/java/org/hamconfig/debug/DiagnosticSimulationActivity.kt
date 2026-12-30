@@ -254,6 +254,25 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     ),
                 )
             }
+            SCENARIO_CHANNEL_EDITOR_INVALID_INPUT -> {
+                val configuration = sampleChannelsConfiguration()
+                val channel = configuration.channelByLocation.getValue(12)
+                val form = ChannelEditorForm.fromChannel(channel, configuration.capabilities)
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
+                    channelEditor = ChannelEditorSession(
+                        originalLocation = 12,
+                        initialChannel = channel,
+                        form = form.copy(
+                            locationText = "1.2",
+                            rxFrequencyText = "18446744073856.071616",
+                        ),
+                        initialForm = form,
+                    ),
+                )
+            }
             else -> base
         }
     }
@@ -468,5 +487,6 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         private const val SCENARIO_CHANNELS_FULL = "channels-full"
         private const val SCENARIO_CHANNEL_EDITOR = "channel-editor"
         private const val SCENARIO_CHANNEL_EDITOR_CONFLICT = "channel-editor-conflict"
+        private const val SCENARIO_CHANNEL_EDITOR_INVALID_INPUT = "channel-editor-invalid-input"
     }
 }

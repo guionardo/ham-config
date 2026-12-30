@@ -654,6 +654,80 @@ class ChannelEditingTest {
     }
 
     @Test
+    fun `location input preserves raw value and rejects invalid pasted negative decimal and overflow`() {
+        assertEquals(12, ChannelEditorRules.parseMemoryPosition("12"))
+        assertEquals(12, ChannelEditorRules.parseMemoryPosition("0012"))
+        assertEquals(-1, ChannelEditorRules.parseMemoryPosition("-1"))
+        assertNull(ChannelEditorRules.parseMemoryPosition("1.2"))
+        assertNull(ChannelEditorRules.parseMemoryPosition("-1.2"))
+        assertNull(ChannelEditorRules.parseMemoryPosition("12abc"))
+        assertNull(ChannelEditorRules.parseMemoryPosition("+12"))
+        assertNull(ChannelEditorRules.parseMemoryPosition(""))
+        assertNull(ChannelEditorRules.parseMemoryPosition("999999999999999999999"))
+
+        val config = configuration()
+        val base = ChannelEditorForm.fromChannel(config.channelByLocation.getValue(0), uv5r, Locale.US)
+        for ((raw, expectNull) in listOf(
+            "-1" to false,
+            "1.2" to true,
+            "-1.2" to true,
+            "12abc" to true,
+            "999999999999999999999" to true,
+        )) {
+            val analyzed = ChannelEditorRules.analyze(
+                form = base.copy(locationText = raw),
+                configuration = config,
+                originalLocation = 0,
+                locale = Locale.US,
+            )
+            assertFalse("Expected invalid location for '$raw'", analyzed.isValid)
+            assertTrue(analyzed.issuesFor(ChannelEditorField.POSITION).isNotEmpty())
+            assertEquals(base.copy(locationText = raw).locationText, raw)
+            if (expectNull) assertNull(analyzed.candidate)
+        }
+        val negative = ChannelEditorRules.analyze(
+            form = base.copy(locationText = "-1"),
+            configuration = config,
+            originalLocation = 0,
+            locale = Locale.US,
+        )
+        assertTrue(negative.issuesFor(ChannelEditorField.POSITION).any { it.contains("between 0 and 127") })
+        assertEquals("-1", negative.positionDisplay)
+    }
+
+    @Test
+    fun `frequency input rejects overflow and invalid signs while keeping 10 Hz precision`() {
+        val config = configuration()
+        val base = ChannelEditorForm.fromChannel(config.channelByLocation.getValue(0), uv5r, Locale.US)
+        for (bad in listOf(
+            "18446744073856.071616",
+            "18446744073856,071616",
+            "-146.520",
+            "+146.520",
+            "146.-5",
+        )) {
+            val analyzed = ChannelEditorRules.analyze(
+                form = base.copy(rxFrequencyText = bad),
+                configuration = config,
+                originalLocation = 0,
+                locale = Locale.forLanguageTag("pt-BR"),
+            )
+            assertFalse("Expected invalid frequency for '$bad'", analyzed.isValid)
+            assertTrue(analyzed.issuesFor(ChannelEditorField.RX_FREQUENCY).isNotEmpty())
+            assertNull(analyzed.candidate)
+        }
+        val valid = ChannelEditorRules.analyze(
+            form = base.copy(rxFrequencyText = "146,52001"),
+            configuration = config,
+            originalLocation = 0,
+            locale = Locale.forLanguageTag("pt-BR"),
+        )
+        assertTrue(valid.isValid)
+        assertEquals(146_520_010L, valid.candidate?.rxFrequencyHz)
+        assertEquals("146,52001", valid.computedRxText)
+    }
+
+    @Test
     fun `occupied position feedback uses raw location and padded display independently`() {
         val config = configuration()
         assertTrue(ChannelListRules.isPositionOccupied(config, 4))

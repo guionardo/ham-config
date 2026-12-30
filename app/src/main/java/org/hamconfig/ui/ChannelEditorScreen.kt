@@ -333,7 +333,7 @@ fun ChannelEditorScreen(
                     OutlinedTextField(
                         value = form.locationText,
                         onValueChange = { value ->
-                            onFormChange(form.copy(locationText = value.filter { it.isDigit() }))
+                            onFormChange(form.copy(locationText = value))
                         },
                         label = { Text(stringResource(R.string.field_memory_position)) },
                         singleLine = true,

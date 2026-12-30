@@ -22,6 +22,24 @@ class FrequencyFormatTest {
     }
 
     @Test
+    fun `rejects signed and overflowing MHz input without wraparound`() {
+        assertNull(FrequencyFormat.parseMhz("18446744073856.071616"))
+        assertNull(FrequencyFormat.parseMhz("9223372036854775.807"))
+        assertNull(FrequencyFormat.parseMhz("-146.520"))
+        assertNull(FrequencyFormat.parseMhz("+146.520"))
+        assertNull(FrequencyFormat.parseMhz("146.-5"))
+        assertEquals(146_520_010L, FrequencyFormat.parseMhz("146.52001"))
+        assertEquals(1L, FrequencyFormat.parseMhz("0.000001"))
+
+        val ptBr = java.util.Locale.forLanguageTag("pt-BR")
+        assertNull(LocalizedDecimal.parseMhz("18446744073856,071616", ptBr))
+        assertNull(LocalizedDecimal.parseMhz("-146,520", ptBr))
+        assertNull(LocalizedDecimal.parseMhz("+146,520", ptBr))
+        assertEquals(146_520_010L, LocalizedDecimal.parseMhz("146,52001", ptBr))
+        assertEquals(146_520_010L, LocalizedDecimal.parseMhz("146.52001", ptBr))
+    }
+
+    @Test
     fun `parses MHz text with up to six decimals`() {
         assertEquals(147_180_000L, FrequencyFormat.parseMhz("147.180"))
         assertEquals(0L, FrequencyFormat.parseMhz(""))

@@ -113,6 +113,8 @@ class ChirpCsvTest {
             "Location,Name,Frequency,Power\n0,A,146.520000,lots" to "Power",
             "Location,Name,Frequency\n0,A,146.520000\n0,B,146.530000" to "duplicate",
             "Location,Name,Frequency\n128,A,146.520000" to "location must be between",
+            "Location,Name,Frequency\n0,A,18446744073856.071616" to "Frequency",
+            "Location,Name,Frequency\n0,A,-146.520000" to "Frequency",
             "Location,Name,Frequency,Tone,rToneFreq,cToneFreq\n0,A,146.520000,TSQL,88.5,100.0" to
                 "matching TX and RX tones",
         )
