@@ -80,6 +80,17 @@ Without those secrets, the workflow still publishes an installable
 debug-signed APK named `ham-config-<tag>-debug.apk` and marks the release notes
 accordingly. Configure the secrets before publishing production-signed builds.
 
+The workflow also creates a Sigstore-backed GitHub artifact attestation
+(`actions/attest@v4`) binding the APK digest to the repository, workflow, and
+commit. Verify a downloaded APK with:
+
+```sh
+gh attestation verify ham-config-v0.1.1.apk --repo guionardo/ham-config
+```
+
+The attestation proves build provenance; it does not replace Android APK
+signing by the release keystore.
+
 Create and push a release tag from `main` after the PR checks pass:
 
 ```sh

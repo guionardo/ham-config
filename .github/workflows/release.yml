@@ -7,6 +7,9 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
 
 jobs:
   release:
@@ -87,6 +90,11 @@ jobs:
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
           cat dist/SHA256SUMS.txt
 
+      - name: Attest release APK provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.package.outputs.APK_NAME }}
+
       - name: Publish GitHub Release
         shell: bash
         env:
@@ -106,6 +114,9 @@ jobs:
           ${SIGN_NOTE}
 
           Install the APK from the release assets. SHA-256 checksums are in SHA256SUMS.txt.
+
+          Verify build provenance with GitHub CLI:
+          gh attestation verify ${APK_NAME} --repo ${{ github.repository }}
           EOF
           cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
