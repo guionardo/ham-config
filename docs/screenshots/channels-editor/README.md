@@ -4,7 +4,10 @@
 
 - Feature / issue: Phase 6.3 — issue #23, searchable channel list and contextual channel editor
 - Branch: `feat/23-channel-editor`
-- Tested revision: `3ba6ceb3edfe40939d8d639a32fd3c156c4104e6`
+- Initial screenshot revision: `3ba6ceb3edfe40939d8d639a32fd3c156c4104e6`
+- Final review-fix / verification revision: `737d98975605941af5362eee9a1a6c89617fff3b`
+- Manual behavioral session revision: `f1483379911dede4e7bc97207257451d695ea0ed`,
+  with persistence-retry/notice/search follow-up revalidated at `737d989`
 - Local changes during validation: none to application/runtime code; only
   screenshot evidence and this README were added for publication.
 - Date: 2026-12-30
@@ -19,13 +22,14 @@
 ## Build, test and device checks
 
 - `git branch --show-current` → `feat/23-channel-editor`
-- `git rev-parse HEAD` → `3ba6ceb3edfe40939d8d639a32fd3c156c4104e6`
+- `git rev-parse HEAD` at initial screenshots → `3ba6ceb3edfe40939d8d639a32fd3c156c4104e6`
+- `git rev-parse HEAD` at final review-fix verification → `737d98975605941af5362eee9a1a6c89617fff3b`
 - `git status --short` before evidence → clean
 - `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'` →
   **9 tests passed**
-- `./scripts/verify.sh` (clean test + debug/release build) → **BUILD SUCCESSFUL**,
-  **153 debug JVM tests passed**, **153 release JVM tests passed**, debug and
-  release APKs assembled
+- `./scripts/verify.sh` (clean test + debug/release build, final review-fix
+  revision) → **BUILD SUCCESSFUL**, **156 debug JVM tests passed**, **156 release
+  JVM tests passed**, debug and release APKs assembled
 - `adb -s 192.168.1.16:38003 install -r app/build/outputs/apk/debug/app-debug.apk`
   → **Success** (app data preserved; Ham Config main activity was not used for
   simulated captures)
@@ -83,6 +87,71 @@ swipes and hierarchy checks. Rejected/misaligned candidates were discarded.
 | Wide light editor, contextual tone | Navigation rail; Tone and DTCS card, Cross mode dropdown, Tone mode, TX tone | `wide-light-channels-editor-contextual.png` | Hierarchy + visual | Pass |
 | Wide dark Channels, sorted list | Navigation rail; dark-theme two-column channel rows | `wide-dark-channels-list-results.png` | Hierarchy + visual | Pass |
 
+| Compact light editor, invalid raw position/frequency | Review-fix: raw `1.2` position preserved and rejected (`enter a whole number without sign or decimal point`); raw huge RX `18446744073856.071616` preserved and rejected (`enter a valid frequency in MHz`), Save disabled | `compact-light-channels-editor-invalid-position.png`, `compact-light-channels-editor-invalid-frequency.png` | Hierarchy + visual | Pass |
+
+### Manual safe behavioral session (real app + authorized backup fixture, no radio I/O)
+
+The synthetic harness above deliberately uses no-op persistence callbacks, so a
+safe manual session was also run on the real app at `f148337` (review fixes
+included) and targeted follow-up at `737d989`, without touching physical radio
+hardware:
+
+1. **Load authorized backup:** Backups → load existing
+   `uv5r-20261230-004550-021a1af9.img` (19 / 128 channels); no draft journal
+   existed before or after load. Evidence:
+   `compact-light-channels-manual-loaded.png`.
+2. **Dirty exit — cancel / discard / save:** open Channel 002 (`TALK02`), change
+   name to `TALK02X` (7 / 7 counter). Back shows `Discard unsaved channel edits?`
+   with `Save and leave`, `Discard and leave`, `Keep editing`. `Keep editing`
+   retains the editor/form and no journal file exists. Back → `Discard and leave`
+   returns to list with `Channel 002 · TALK02` unchanged and no journal file.
+   Dirty-edit → Back → `Save and leave` on moved slot `100` saved and returned to
+   list; old slot 002 disappeared, `Channel 100 · TALK02` remained with
+   `462,225 MHz · FM · High` unchanged, and `files/draft-journal/draft.bin` was
+   created with no pending marker. Evidence:
+   `compact-light-channels-manual-moved.png`.
+3. **Conflict before save:** open Channel 002 and set memory position to `1`
+   (occupied by `TALK01`); inline `position 1 is already occupied` appeared and
+   Save stayed disabled. Evidence:
+   `compact-light-channels-manual-conflict.png`.
+4. **Duplicate:** open Channel 100 and tap `Duplicate channel`; app created a
+   full-field copy at first free position `000`, showed `Duplicated channel to
+   memory position 000.`, kept original `Channel 100 · TALK02`, and updated the
+   draft journal. Evidence:
+   `compact-light-channels-manual-duplicated.png`.
+5. **Confirmed deletion:** open Channel 000, tap Delete; confirmation dialog
+   showed `Remove channel 000...`; `Keep channel` retained it. Repeat Delete and
+   confirm `Delete channel`; Channel 000 disappeared from the list, count returned
+   to 19, and journal changed. No deletion confirmation was bypassed.
+6. **Persistence failure retention + retry:** blocked the pending-marker path by
+   creating `files/draft-journal/draft.pending` as a directory, then edited
+   Channel 001 (`TALK01` → `TALK01X`) and tapped Save. The edit was rejected with
+   truthful feedback (`Draft edit was not accepted... No changes were made.`),
+   the editor remained open, `draft.bin` SHA-256 stayed unchanged, and the
+   channel list still had `TALK01`. Removing the blocker and retrying Save
+   succeeded (`Channel 001 · TALK01X`), journal grew/changed, editor closed and
+   (revalidated at final `737d989`) the stale failure notice cleared. Evidence:
+   `compact-light-channels-manual-persistence-failure.png`.
+7. **Full memory:** an authorized synthetic fixture backup
+   `uv5r-20261230-999999-fullmemoryqa.img/.txt` was created from an existing
+   test backup (all 128 slot records filled with a valid captured record/name;
+   metadata checksum updated) and loaded via Backups after discarding the test
+   draft. Channels showed `128 active channels`, `Channels (128 / 128)`,
+   `Memory full: all 128 positions are occupied.`, disabled Add/Add repeater.
+   Tapping Duplicate channel from an existing channel showed `Could not
+   duplicate channel: memory is full: all 128 positions are occupied`, retained
+   the editor, and created no journal. Evidence:
+   `compact-light-channels-manual-full-memory.png`.
+8. **Cleanup:** loaded the original authorized backup again and chose
+   `Discard and continue` for the test draft; `files/draft-journal` has no
+   `draft.bin`/pending marker and the app is left on the original 19-channel
+   configuration. The synthetic full-memory fixture backup remains in the test
+   backups directory (no backups were deleted).
+
+The P1 review fixes are also covered deterministically:
+- Invalid pasted location (`-1`, `1.2`, `12abc`, huge integer, `+12`) is preserved raw and rejected; never stripped to another valid slot (`ChannelEditingTest`).
+- Frequency overflow (`18446744073856.071616` / comma locale), signed input, and CHIRP CSV overflow are rejected without wrap; valid 10 Hz precision and dot-decimal CSV round trips pass (`FrequencyFormatTest`, `ChannelEditingTest`, `ChirpCsvTest`).
+
 ### Combinations not captured
 
 | Expected scenario | Outcome | Reason |
@@ -106,8 +175,12 @@ swipes and hierarchy checks. Rejected/misaligned candidates were discarded.
   `Location` and internal `RadioChannel.location` remain numeric.
 - Inline errors are shown below the relevant fields and repeated in the
   validation summary when Save is disabled.
-- No physical USB/radio operation or app data/draft mutation was performed by
-  the synthetic simulation activity.
+- The synthetic simulation activity performs no physical USB/radio operation or
+  app data/draft mutation. The separate manual session operated only on local
+  drafts/backups as listed above and never invoked radio read/write.
+- The induced persistence-failure message includes the underlying storage path
+  from the platform error; it is truthful but verbose. No backup was deleted;
+  one synthetic full-memory fixture backup was added for the manual session.
 
 ## Device state restoration
 
@@ -115,5 +188,7 @@ swipes and hierarchy checks. Rejected/misaligned candidates were discarded.
 - Orientation restored to original auto-rotation (`accelerometer_rotation=1`,
   `user_rotation=0`; `wm user-rotation free`).
 - Screen stay-on override restored off (`stay_on_while_plugged_in=0`).
-- The debug APK from tested revision `3ba6ceb` remains installed; no app data,
-  backups, or pending edits were cleared or discarded.
+- The debug APK from final review-fix revision `737d989` remains installed; the
+  app is left on the original authorized 19-channel backup with no pending draft
+  journal. No existing backups were deleted; one synthetic full-memory fixture
+  backup was added for the manual session.
