@@ -93,7 +93,25 @@ class RadioBackupStore(
         }?.toList().orEmpty()
         return files.mapNotNull { metadataFile ->
             runCatching { parseStoredBackup(metadataFile) }.getOrNull()
-        }.sortedByDescending { it.imageFile.lastModified() }
+        }.filter { it.imageFile.isFile }
+            .sortedByDescending { it.imageFile.lastModified() }
+    }
+
+    fun deleteSavedBackup(backup: StoredBackup) {
+        val canonicalDirectory = directory.canonicalFile
+        val imageFile = backup.imageFile.canonicalFile
+        val metadataFile = backup.metadataFile.canonicalFile
+        if (imageFile.parentFile != canonicalDirectory ||
+            metadataFile.parentFile != canonicalDirectory
+        ) {
+            throw RadioException("Refusing to remove a backup outside the backup directory.")
+        }
+        if (imageFile.exists() && !imageFile.delete()) {
+            throw RadioException("Could not remove backup image ${imageFile.name}.")
+        }
+        if (metadataFile.exists() && !metadataFile.delete()) {
+            throw RadioException("Could not remove backup metadata ${metadataFile.name}.")
+        }
     }
 
     fun loadSavedBackup(backup: StoredBackup): RadioImage {

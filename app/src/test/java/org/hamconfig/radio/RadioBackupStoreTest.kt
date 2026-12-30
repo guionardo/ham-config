@@ -121,6 +121,64 @@ class RadioBackupStoreTest {
     }
 
     @Test
+    fun `deletes a saved backup image and metadata without touching others`() {
+        val directory = Files.createTempDirectory("ham-config-backups").toFile()
+        try {
+            val store = RadioBackupStore(directory)
+            val first = store.save(testImage(ByteArray(0x1948) { 0x11 }))
+            val second = store.save(testImage(ByteArray(0x1948) { 0x22 }))
+            val entries = store.listSavedBackups().sortedBy { it.imageFile.name }
+            assertEquals(2, entries.size)
+            val target = entries.firstOrNull { it.imageFile == second.imageFile }
+                ?: error("Missing second backup entry")
+
+            store.deleteSavedBackup(target)
+
+            assertFalse(second.imageFile.exists())
+            assertFalse(second.metadataFile.exists())
+            assertTrue(first.imageFile.exists())
+            assertTrue(first.metadataFile.exists())
+            val remaining = store.listSavedBackups()
+            assertEquals(1, remaining.size)
+            assertEquals(first.imageFile, remaining.single().imageFile)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `refuses to delete backup files outside backup directory`() {
+        val directory = Files.createTempDirectory("ham-config-backups").toFile()
+        val outside = Files.createTempDirectory("ham-config-outside").toFile()
+        try {
+            val image = File(outside, "keep.img")
+            val metadata = File(outside, "keep.txt")
+            image.writeBytes(ByteArray(4))
+            metadata.writeText("keep")
+            val entry = StoredBackup(
+                imageFile = image,
+                metadataFile = metadata,
+                model = RadioModel.BAOFENG_UV5R,
+                identity = testImage(ByteArray(0x1948)).identity,
+                sha256 = "00",
+                size = 4,
+            )
+            val store = RadioBackupStore(directory)
+
+            val error = assertThrows(RadioException::class.java) {
+                store.deleteSavedBackup(entry)
+            }
+
+            assertTrue(error.message.orEmpty().contains("outside the backup directory"))
+            assertTrue(image.exists())
+            assertTrue(metadata.exists())
+        } finally {
+            directory.deleteRecursively()
+            outside.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `infers original firmware flag for older metadata without field`() {
         val directory = Files.createTempDirectory("ham-config-backups").toFile()
         try {

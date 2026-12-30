@@ -1,5 +1,6 @@
 package org.hamconfig.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -16,6 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -673,6 +675,7 @@ fun SavedBackupsCard(
     busy: Boolean,
     onLoad: (StoredBackup) -> Unit,
     onRefresh: () -> Unit,
+    onManageBackups: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -704,6 +707,16 @@ fun SavedBackupsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                OutlinedButton(
+                    onClick = onManageBackups,
+                    enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.action_remove_backups))
+                }
                 backups.forEach { backup ->
                     OutlinedButton(
                         onClick = { onLoad(backup) },
@@ -745,4 +758,98 @@ fun SavedBackupsCard(
             }
         }
     }
+}
+
+@Composable
+fun RemoveBackupsDialog(
+    backups: List<StoredBackup>,
+    onDismiss: () -> Unit,
+    onRemoveSelected: (List<StoredBackup>) -> Unit,
+) {
+    var selectedPaths by remember { mutableStateOf(setOf<String>()) }
+    val selectedBackups = backups.filter { it.imageFile.absolutePath in selectedPaths }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.dialog_remove_backups_title)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.dialog_remove_backups_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                backups.forEach { backup ->
+                    val path = backup.imageFile.absolutePath
+                    val checked = path in selectedPaths
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedPaths = if (checked) {
+                                    selectedPaths - path
+                                } else {
+                                    selectedPaths + path
+                                }
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { isChecked ->
+                                selectedPaths = if (isChecked) {
+                                    selectedPaths + path
+                                } else {
+                                    selectedPaths - path
+                                }
+                            },
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(
+                                    R.string.saved_backup_title,
+                                    backup.identity.model.displayName,
+                                    backup.identity.firmwareLabel,
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.saved_backup_summary,
+                                    backup.imageFile.name,
+                                    backup.size,
+                                    backup.sha256.take(12),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onRemoveSelected(selectedBackups) },
+                enabled = selectedBackups.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) {
+                Text(stringResource(R.string.action_remove_selected, selectedBackups.size))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }

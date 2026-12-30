@@ -88,6 +88,7 @@ fun DiagnosticScreen(
     onDiscardConfiguration: () -> Unit,
     onLoadBackup: (StoredBackup) -> Unit,
     onRefreshBackups: () -> Unit,
+    onRemoveBackups: (List<StoredBackup>) -> Unit,
     onUpdateChannel: (RadioChannel) -> Unit,
     onDeleteChannel: (Int) -> Unit,
     onUpdateSetting: (String, Int) -> Unit,
@@ -98,6 +99,7 @@ fun DiagnosticScreen(
     val backupsScrollState = rememberScrollState()
     val diagnosticsScrollState = rememberScrollState()
     var showWriteConfirmation by rememberSaveable { mutableStateOf(false) }
+    var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
     var editingChannel by remember { mutableStateOf<RadioChannel?>(null) }
     var editingSetting by remember { mutableStateOf<RadioSettingField?>(null) }
     val selected = state.selectedDevice
@@ -161,6 +163,7 @@ fun DiagnosticScreen(
                             selectedTab = AppTab.RADIO
                         },
                         onRefreshBackups = onRefreshBackups,
+                        onManageBackups = { showRemoveBackups = true },
                         scrollState = backupsScrollState,
                         modifier = modifier,
                     )
@@ -266,6 +269,21 @@ fun DiagnosticScreen(
                 editingSetting = null
             },
         )
+    }
+
+    if (showRemoveBackups) {
+        if (state.savedBackups.isEmpty()) {
+            showRemoveBackups = false
+        } else {
+            RemoveBackupsDialog(
+                backups = state.savedBackups,
+                onDismiss = { showRemoveBackups = false },
+                onRemoveSelected = { selected ->
+                    onRemoveBackups(selected)
+                    showRemoveBackups = false
+                },
+            )
+        }
     }
 
     if (showWriteConfirmation) {
@@ -687,6 +705,7 @@ private fun BackupsTabContent(
     state: DiagnosticUiState,
     onLoadBackup: (StoredBackup) -> Unit,
     onRefreshBackups: () -> Unit,
+    onManageBackups: () -> Unit,
     scrollState: ScrollState,
     modifier: Modifier = Modifier,
 ) {
@@ -702,6 +721,7 @@ private fun BackupsTabContent(
             busy = state.busy,
             onLoad = onLoadBackup,
             onRefresh = onRefreshBackups,
+            onManageBackups = onManageBackups,
         )
     }
 }

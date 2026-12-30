@@ -176,4 +176,11 @@
     <string name="radio_backup_section">Current backup image</string>
     <string name="write_dirty_disabled">Apply or discard editor changes before writing.</string>
     <string name="config_summary">%1$d active channels · %2$d editable settings</string>
+    <string name="action_remove_backups">Remove old backups…</string>
+    <string name="dialog_remove_backups_title">Remove old backups</string>
+    <string name="dialog_remove_backups_hint">Select backup files to permanently delete. The current editor image and radio are not changed.</string>
+    <string name="action_remove_selected">Remove selected (%1$d)</string>
+    <string name="msg_backups_removing">Removing selected backups…</string>
+    <string name="msg_backups_removed">Removed %1$d backup(s).</string>
+    <string name="msg_backups_remove_failed">Could not remove backups: %1$s</string>
 </resources>

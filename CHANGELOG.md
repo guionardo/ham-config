@@ -18,7 +18,8 @@ First open-source release.
 - CHIRP-compatible CSV import/export (modern, legacy, minimal, quoted, and
   commented files) with value validation.
 - Local backup metadata with SHA-256 checksums, automatic backup creation when
-  applying edits, and saved-backup listing/loading for restore.
+  applying edits, saved-backup listing/loading for restore, and a multi-select
+  cleanup form to remove old backups with confirmation.
 - Tabbed Radio / Editor / Backups / Diagnostics UI with edge-to-edge layout,
   adaptive navigation and multi-column channel grid on wide screens, and
   preserved tab/scroll state.

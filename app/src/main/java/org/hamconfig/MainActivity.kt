@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
                     onDiscardConfiguration = viewModel::discardConfigurationChanges,
                     onLoadBackup = viewModel::loadSavedBackup,
                     onRefreshBackups = viewModel::refreshSavedBackups,
+                    onRemoveBackups = viewModel::deleteBackups,
                     onUpdateChannel = viewModel::updateChannel,
                     onDeleteChannel = viewModel::deleteChannel,
                     onUpdateSetting = viewModel::updateSetting,

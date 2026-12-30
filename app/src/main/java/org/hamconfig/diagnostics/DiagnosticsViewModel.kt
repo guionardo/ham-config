@@ -131,6 +131,47 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         refreshSavedBackups()
     }
 
+
+    fun deleteBackups(backups: List<StoredBackup>) {
+        if (backups.isEmpty() || _uiState.value.busy) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    statusMessage = app.getString(R.string.msg_backups_removing),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    backups.forEach { backup -> backupStore.deleteSavedBackup(backup) }
+                    backups.size to backupStore.listSavedBackups()
+                }
+            }
+            result.onSuccess { (removed, remaining) ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        savedBackups = remaining,
+                        statusMessage = app.getString(R.string.msg_backups_removed, removed),
+                        statusIsError = false,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_backups_remove_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
     fun refreshSavedBackups() {
         viewModelScope.launch {
             val backups = withContext(Dispatchers.IO) {
