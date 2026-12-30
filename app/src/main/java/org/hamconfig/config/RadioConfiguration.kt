@@ -329,7 +329,7 @@ object RadioConfigurationValidator {
         }
     }
 
-    fun formatMhz(hz: Long): String = "%.6f MHz".format(java.util.Locale.ROOT, hz / 1_000_000.0)
+    fun formatMhz(hz: Long): String = "${FrequencyFormat.formatMhz(hz)} MHz"
 }
 
 object RadioCapabilitiesCatalog {

@@ -42,6 +42,7 @@ import org.hamconfig.config.ChannelMode
 import org.hamconfig.config.ConfigSettingIds
 import org.hamconfig.config.ConfigValidationIssue
 import org.hamconfig.config.Duplex
+import org.hamconfig.config.FrequencyFormat
 import org.hamconfig.config.PowerLevel
 import org.hamconfig.config.RadioCapabilities
 import org.hamconfig.config.RadioChannel
@@ -635,7 +636,7 @@ private fun settingValueLabel(setting: RadioSettingField): String = when {
 }
 
 private fun channelSummary(channel: RadioChannel): String {
-    val frequency = String.format(Locale.ROOT, "%.6f MHz", channel.rxFrequencyHz / 1_000_000.0)
+    val frequency = "${formatMhz(channel.rxFrequencyHz)} MHz"
     val tone = when (channel.toneMode) {
         ToneMode.NONE -> ""
         ToneMode.TONE -> "Tone ${formatTone(channel.txToneHz)}"
@@ -660,8 +661,7 @@ private fun channelSummary(channel: RadioChannel): String {
     }.joinToString(" · ")
 }
 
-private fun formatMhz(hz: Long): String =
-    String.format(Locale.ROOT, "%.6f", hz / 1_000_000.0)
+private fun formatMhz(hz: Long): String = FrequencyFormat.formatMhz(hz)
 
 private fun formatTone(hz: Double): String =
     String.format(Locale.ROOT, "%.1f", hz)
@@ -669,19 +669,7 @@ private fun formatTone(hz: Double): String =
 private fun formatStep(step: Double): String =
     String.format(Locale.ROOT, "%.2f", step)
 
-private fun parseMhz(text: String): Long? {
-    val value = text.trim()
-    if (value.isEmpty()) return 0L
-    val parts = value.split(".")
-    if (parts.size > 2) return null
-    val mhzText = parts[0].ifEmpty { "0" }
-    if (!mhzText.all { it.isDigit() }) return null
-    val mhz = mhzText.toLongOrNull() ?: return null
-    val fraction = if (parts.size == 2) parts[1] else ""
-    if (!fraction.all { it.isDigit() } || fraction.length > 6) return null
-    val hz = fraction.padEnd(6, '0').toLongOrNull() ?: return null
-    return mhz * 1_000_000L + hz
-}
+private fun parseMhz(text: String): Long? = FrequencyFormat.parseMhz(text)
 
 @Composable
 fun SavedBackupsCard(
@@ -888,7 +876,7 @@ fun RepeaterHelperDialog(
 
     var locationText by rememberSaveable { mutableStateOf(initialLocation?.toString().orEmpty()) }
     var name by rememberSaveable { mutableStateOf("") }
-    var outputMhz by rememberSaveable { mutableStateOf("146.940000") }
+    var outputMhz by rememberSaveable { mutableStateOf("146.940") }
     var autoShift by rememberSaveable { mutableStateOf(true) }
     var direction by remember { mutableStateOf(initialShift.duplex) }
     var offsetMhz by rememberSaveable { mutableStateOf(formatMhz(initialShift.offsetHz)) }
