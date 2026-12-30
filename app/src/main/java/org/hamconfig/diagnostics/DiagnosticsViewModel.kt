@@ -1481,7 +1481,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun handleDraftEditOutcome(outcome: DraftEditOutcome): Boolean = when (outcome) {
         DraftEditOutcome.Persisted -> {
-            _uiState.update { it.copy(draftPersistenceError = null) }
+            _uiState.update { it.copy(draftPersistenceError = null, notice = null) }
             true
         }
         is DraftEditOutcome.Rejected -> {
@@ -1501,6 +1501,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         R.string.msg_draft_persist_failed,
                         outcome.error.message ?: outcome.error.javaClass.simpleName,
                     ),
+                    notice = null,
                 )
             }
             true

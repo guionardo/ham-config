@@ -164,7 +164,6 @@ object ChannelListRules {
                 (channel.location == numericPosition || paddedLocation == normalizedQuery)
             val frequency = FrequencyFormat.formatMhz(channel.rxFrequencyHz)
             positionMatches ||
-                channel.rxFrequencyHz.toString().contains(frequencyQuery) ||
                 channel.name.lowercase(Locale.ROOT).contains(lowerQuery) ||
                 frequency.contains(frequencyQuery)
         }

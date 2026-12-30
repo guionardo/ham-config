@@ -137,6 +137,7 @@ class ChannelEditingTest {
         assertEquals(listOf(0), query("146.520"))
         assertEquals(listOf(0), query("146,52"))
         assertEquals(listOf(1), query("147.000"))
+        assertTrue(query("146520000").isEmpty())
         assertTrue(query("does-not-exist").isEmpty())
         assertEquals(5, query("").size)
     }
