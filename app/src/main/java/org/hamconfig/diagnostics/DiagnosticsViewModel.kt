@@ -1453,6 +1453,49 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    private fun commitDraftEdit(
+        updatedConfiguration: RadioConfiguration,
+        applyInMemory: () -> Unit,
+    ): DraftEditOutcome {
+        val summary = _uiState.value.lastBackup
+            ?: return DraftEditOutcome.Rejected(IOException("No source backup is available."))
+        val source = DraftSource(
+            model = summary.model,
+            firmwareLabel = summary.firmwareLabel,
+            baseType = summary.baseType,
+            size = summary.size,
+            sha256 = summary.sha256,
+            imageFileName = summary.imageFileName,
+            metadataFileName = summary.metadataFileName,
+            directoryPath = summary.directoryPath,
+        )
+        return draftJournalCoordinator.updateDraft(
+            snapshot = DraftSnapshot(source, updatedConfiguration),
+            applyInMemory = applyInMemory,
+        )
+    }
+
+    private fun handleDraftEditOutcome(outcome: DraftEditOutcome) {
+        when (outcome) {
+            DraftEditOutcome.Persisted -> _uiState.update { it.copy(draftPersistenceError = null) }
+            is DraftEditOutcome.Rejected -> setNotice(
+                app.getString(
+                    R.string.msg_draft_barrier_failed,
+                    outcome.error.message ?: outcome.error.javaClass.simpleName,
+                ),
+                isError = true,
+            )
+            is DraftEditOutcome.Unsaved -> _uiState.update {
+                it.copy(
+                    draftPersistenceError = app.getString(
+                        R.string.msg_draft_persist_failed,
+                        outcome.error.message ?: outcome.error.javaClass.simpleName,
+                    ),
+                )
+            }
+        }
+    }
+
     fun updateChannel(channel: RadioChannel) {
         val state = _uiState.value
         val configuration = state.configuration ?: run {
@@ -1460,54 +1503,66 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         if (state.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         val channels = configuration.channels
             .filterNot { it.location == channel.location }
             .plus(channel)
             .sortedBy { it.location }
-        _uiState.update {
-            it.copy(
-                configuration = configuration.copy(channels = channels),
-                configDirty = true,
-                localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
-                writeConfirmation = null,
-            )
+        val updated = configuration.copy(channels = channels)
+        val outcome = commitDraftEdit(updated) {
+            _uiState.update { current ->
+                current.copy(
+                    configuration = updated,
+                    configDirty = true,
+                    localImage = current.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                    writeConfirmation = null,
+                )
+            }
         }
-        persistDraftSnapshot()
+        handleDraftEditOutcome(outcome)
     }
 
     fun deleteChannel(location: Int) {
         val state = _uiState.value
         val configuration = state.configuration ?: return
         if (state.operation.isBusy) return
-        _uiState.update {
-            it.copy(
-                configuration = configuration.copy(
-                    channels = configuration.channels.filterNot { channel -> channel.location == location },
-                ),
-                configDirty = true,
-                localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
-                writeConfirmation = null,
-            )
+        if (!ensureDraftJournalWritable()) return
+        val updated = configuration.copy(
+            channels = configuration.channels.filterNot { channel -> channel.location == location },
+        )
+        val outcome = commitDraftEdit(updated) {
+            _uiState.update { current ->
+                current.copy(
+                    configuration = updated,
+                    configDirty = true,
+                    localImage = current.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                    writeConfirmation = null,
+                )
+            }
         }
-        persistDraftSnapshot()
+        handleDraftEditOutcome(outcome)
     }
 
     fun updateSetting(id: String, value: Int) {
         val state = _uiState.value
         val configuration = state.configuration ?: return
         if (state.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         val settings = configuration.settings.map { setting ->
             if (setting.id == id) setting.copy(value = value) else setting
         }
-        _uiState.update {
-            it.copy(
-                configuration = configuration.copy(settings = settings),
-                configDirty = true,
-                localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
-                writeConfirmation = null,
-            )
+        val updated = configuration.copy(settings = settings)
+        val outcome = commitDraftEdit(updated) {
+            _uiState.update { current ->
+                current.copy(
+                    configuration = updated,
+                    configDirty = true,
+                    localImage = current.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                    writeConfirmation = null,
+                )
+            }
         }
-        persistDraftSnapshot()
+        handleDraftEditOutcome(outcome)
     }
 
     fun applyConfiguration() {
@@ -1656,19 +1711,42 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { imported ->
-                _uiState.update { state ->
-                    if (state.operation.token != token) state else state.copy(
-                        operation = OperationState(),
-                        configuration = imported,
-                        configDirty = true,
-                        localImage = state.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
-                        notice = StatusNotice(
-                            app.getString(R.string.msg_csv_imported, imported.channels.size),
-                        ),
-                        writeConfirmation = null,
-                    )
+                if (_uiState.value.operation.token != token) return@onSuccess
+                val outcome = commitDraftEdit(imported) {
+                    _uiState.update { state ->
+                        if (state.operation.token != token) state else state.copy(
+                            operation = OperationState(),
+                            configuration = imported,
+                            configDirty = true,
+                            localImage = state.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                            notice = StatusNotice(
+                                app.getString(R.string.msg_csv_imported, imported.channels.size),
+                            ),
+                            writeConfirmation = null,
+                        )
+                    }
                 }
-                persistDraftSnapshot()
+                when (outcome) {
+                    DraftEditOutcome.Persisted -> _uiState.update { it.copy(draftPersistenceError = null) }
+                    is DraftEditOutcome.Rejected -> updateOperation(token) {
+                        OperationTransitions.failed(
+                            it,
+                            token,
+                            app.getString(
+                                R.string.msg_draft_barrier_failed,
+                                outcome.error.message ?: outcome.error.javaClass.simpleName,
+                            ),
+                        )
+                    }
+                    is DraftEditOutcome.Unsaved -> _uiState.update {
+                        it.copy(
+                            draftPersistenceError = app.getString(
+                                R.string.msg_draft_persist_failed,
+                                outcome.error.message ?: outcome.error.javaClass.simpleName,
+                            ),
+                        )
+                    }
+                }
             }.onFailure { error ->
                 updateOperation(token) {
                     OperationTransitions.failed(
@@ -1755,6 +1833,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 hasDraft = state.configDirty || state.localImage.hasDraft,
                 recoveryRequired = state.recoveryRequired,
                 recoverySourceFileName = recoverySource,
+                unresolvedDraftJournal = state.draftRecoveryIssue != null ||
+                    draftJournalCoordinator.hasUnresolvedIssue(),
             )
         }
         if (blocked) {

@@ -216,7 +216,9 @@ object OperationalRules {
         hasDraft: Boolean,
         recoveryRequired: Boolean,
         recoverySourceFileName: String?,
+        unresolvedDraftJournal: Boolean = false,
     ): Boolean {
+        if (unresolvedDraftJournal) return false
         if (imageFileName == activeSourceFileName) return false
         if (recoveryRequired && imageFileName == recoverySourceFileName) return false
         return true

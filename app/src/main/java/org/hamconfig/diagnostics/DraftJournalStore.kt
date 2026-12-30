@@ -60,6 +60,7 @@ class DraftJournalStore(
             StandardCopyOption.REPLACE_EXISTING,
         )
     },
+    private val writePendingMarker: ((File) -> Unit)? = null,
 ) {
     private val journalFile = File(directory, JOURNAL_FILE)
     private val pendingFile = File(directory, PENDING_FILE)
@@ -69,10 +70,19 @@ class DraftJournalStore(
     fun hasPending(): Boolean = pendingFile.isFile
 
     fun save(snapshot: DraftSnapshot) {
+        markPending()
+        writeSnapshot(snapshot)
+    }
+
+    /**
+     * Writes the journal snapshot after a durable pending barrier has already
+     * been established. On failure the previous journal and pending marker are
+     * left untouched so restart fails closed.
+     */
+    fun writeSnapshot(snapshot: DraftSnapshot) {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("Could not create draft journal directory.")
         }
-        markPending()
         val body = encodePayload(snapshot)
         val digest = sha256(body)
         val output = ByteArrayOutputStream()
@@ -97,6 +107,15 @@ class DraftJournalStore(
     fun markPending() {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("Could not create draft journal directory.")
+        }
+        val customWriter = writePendingMarker
+        if (customWriter != null) {
+            try {
+                customWriter(pendingFile)
+            } catch (error: Exception) {
+                throw IOException("Could not mark draft persistence pending: ${error.message}", error)
+            }
+            return
         }
         val temporary = File(directory, "$PENDING_FILE.tmp")
         try {

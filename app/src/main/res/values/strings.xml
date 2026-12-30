@@ -299,4 +299,5 @@
     <string name="action_discard_unresolved_journal">Discard unresolved draft journal</string>
     <string name="draft_safety_title">Draft not durably saved</string>
     <string name="draft_journal_issue_title">Unresolved draft journal</string>
+    <string name="msg_draft_barrier_failed">Draft edit was not accepted because private recovery storage could not be prepared: %1$s No changes were made.</string>
 </resources>

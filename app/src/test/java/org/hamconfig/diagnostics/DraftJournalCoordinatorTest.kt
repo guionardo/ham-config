@@ -29,6 +29,7 @@ class DraftJournalCoordinatorTest {
         val coordinator: DraftJournalCoordinator,
         val snapshot: DraftSnapshot,
         val failMove: (Boolean) -> Unit,
+        val failPending: (Boolean) -> Unit,
         val cleanup: () -> Unit,
     )
 
@@ -60,6 +61,7 @@ class DraftJournalCoordinatorTest {
             directoryPath = entry.imageFile.parentFile?.absolutePath.orEmpty(),
         )
         var shouldFail = false
+        var shouldFailPending = false
         val journalStore = DraftJournalStore(
             File(root, "draft-journal"),
             replaceJournal = { temporary, target ->
@@ -71,6 +73,10 @@ class DraftJournalCoordinatorTest {
                     StandardCopyOption.REPLACE_EXISTING,
                 )
             },
+            writePendingMarker = { file ->
+                if (shouldFailPending) throw IOException("simulated pending marker failure")
+                file.writeText("pending\n")
+            },
         )
         val snapshot = DraftSnapshot(source, configuration("SRC001", 3))
         return Env(
@@ -80,6 +86,7 @@ class DraftJournalCoordinatorTest {
             coordinator = DraftJournalCoordinator(journalStore, backupStore),
             snapshot = snapshot,
             failMove = { shouldFail = it },
+            failPending = { shouldFailPending = it },
             cleanup = { root.deleteRecursively() },
         )
     }
@@ -122,8 +129,10 @@ class DraftJournalCoordinatorTest {
 
             val second = first.copy(configuration = configuration("STALE02", 7))
             env.failMove(true)
-            val failed = env.coordinator.persist(second)
-            assertTrue(failed.isFailure)
+            var inMemory = first.configuration
+            val outcome = env.coordinator.updateDraft(second) { inMemory = second.configuration }
+            assertTrue(outcome is DraftEditOutcome.Unsaved)
+            assertEquals(second.configuration, inMemory)
             // Previous journal remains intact and a durable pending marker records the incomplete update.
             assertEquals(first.configuration, env.journalStore.load().configuration)
             assertTrue(env.journalStore.hasPending())
@@ -145,6 +154,109 @@ class DraftJournalCoordinatorTest {
             env.failMove(false)
             assertTrue(afterDiscard.persist(second).isSuccess)
             assertEquals(second.configuration, env.journalStore.load().configuration)
+        } finally {
+            env.cleanup()
+        }
+    }
+
+    @Test
+    fun `pending marker failure rejects edit before publishing and restart restores previous committed draft`() {
+        val env = environment()
+        try {
+            val first = env.snapshot
+            assertTrue(env.coordinator.persist(first).isSuccess)
+            val rejected = first.copy(configuration = configuration("REJECT2", 7))
+            var inMemory = first.configuration
+            env.failPending(true)
+            val outcome = env.coordinator.updateDraft(rejected) { inMemory = rejected.configuration }
+            assertTrue(outcome is DraftEditOutcome.Rejected)
+            assertEquals(first.configuration, inMemory)
+            assertFalse(env.journalStore.hasPending())
+            assertEquals(first.configuration, env.journalStore.load().configuration)
+
+            // Restart sees the previous committed draft, matching the rejected in-memory state.
+            val restarted = DraftJournalCoordinator(env.journalStore, env.backupStore)
+            val restored = restarted.restore()
+            assertTrue(restored is DraftRestoreOutcome.Restored)
+            assertEquals(first.configuration, (restored as DraftRestoreOutcome.Restored).snapshot.configuration)
+
+            // Once the barrier can be established, the same edit is accepted and persisted.
+            env.failPending(false)
+            val accepted = first.copy(configuration = configuration("ACCEPT3", 8))
+            var acceptedInMemory: org.hamconfig.config.RadioConfiguration? = null
+            val acceptedOutcome = env.coordinator.updateDraft(accepted) {
+                acceptedInMemory = accepted.configuration
+            }
+            assertEquals(DraftEditOutcome.Persisted, acceptedOutcome)
+            assertEquals(accepted.configuration, acceptedInMemory)
+            assertEquals(accepted.configuration, env.journalStore.load().configuration)
+            assertFalse(env.journalStore.hasPending())
+        } finally {
+            env.cleanup()
+        }
+    }
+
+    @Test
+    fun `unresolved journal blocks backup deletion until explicit discard while write recovery guard stays separate`() {
+        val env = environment()
+        try {
+            val first = env.snapshot
+            assertTrue(env.coordinator.persist(first).isSuccess)
+            env.failMove(true)
+            val outcome = env.coordinator.updateDraft(
+                first.copy(configuration = configuration("STALE02", 7)),
+            ) { }
+            assertTrue(outcome is DraftEditOutcome.Unsaved)
+
+            val restarted = DraftJournalCoordinator(env.journalStore, env.backupStore)
+            val restored = restarted.restore()
+            assertTrue(restored is DraftRestoreOutcome.Unrecoverable)
+            val sourceFileName = first.source.imageFileName
+            assertTrue(restarted.hasUnresolvedIssue())
+            assertFalse(
+                OperationalRules.canDeleteBackup(
+                    imageFileName = sourceFileName,
+                    activeSourceFileName = null,
+                    hasDraft = false,
+                    recoveryRequired = false,
+                    recoverySourceFileName = null,
+                    unresolvedDraftJournal = restarted.hasUnresolvedIssue(),
+                ),
+            )
+
+            assertTrue(restarted.discardUnresolvedJournal().isSuccess)
+            assertFalse(restarted.hasUnresolvedIssue())
+            assertTrue(
+                OperationalRules.canDeleteBackup(
+                    imageFileName = sourceFileName,
+                    activeSourceFileName = null,
+                    hasDraft = false,
+                    recoveryRequired = false,
+                    recoverySourceFileName = null,
+                    unresolvedDraftJournal = restarted.hasUnresolvedIssue(),
+                ),
+            )
+            // Separate write-recovery source protection remains active and independent.
+            assertFalse(
+                OperationalRules.canDeleteBackup(
+                    imageFileName = "recovery.img",
+                    activeSourceFileName = null,
+                    hasDraft = false,
+                    recoveryRequired = true,
+                    recoverySourceFileName = "recovery.img",
+                    unresolvedDraftJournal = restarted.hasUnresolvedIssue(),
+                ),
+            )
+            assertTrue(
+                OperationalRules.canDeleteBackup(
+                    imageFileName = "other.img",
+                    activeSourceFileName = null,
+                    hasDraft = false,
+                    recoveryRequired = true,
+                    recoverySourceFileName = "recovery.img",
+                    unresolvedDraftJournal = restarted.hasUnresolvedIssue(),
+                ),
+            )
         } finally {
             env.cleanup()
         }
