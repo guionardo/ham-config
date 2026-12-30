@@ -60,6 +60,7 @@ fun EditorActionsCard(
     configuration: RadioConfiguration,
     dirty: Boolean,
     busy: Boolean,
+    recoveredDraft: Boolean = false,
     onImportCsv: () -> Unit,
     onExportCsv: () -> Unit,
     onApply: () -> Unit,
@@ -79,6 +80,14 @@ fun EditorActionsCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (recoveredDraft) {
+                Text(
+                    text = stringResource(R.string.config_recovered_draft),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
             if (dirty) {
                 Text(
                     text = stringResource(R.string.config_dirty_hint),

@@ -12,14 +12,15 @@ import android.hardware.usb.UsbManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
-import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,8 +40,8 @@ import org.hamconfig.config.RadioConfigurationException
 import org.hamconfig.config.RadioConfigurationValidator
 import org.hamconfig.radio.RadioBackupStore
 import org.hamconfig.radio.RadioDriver
-import org.hamconfig.radio.RadioImage
 import org.hamconfig.radio.RadioException
+import org.hamconfig.radio.RadioImage
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.RadioWritePhase
 import org.hamconfig.radio.RadioWriteProgress
@@ -78,20 +79,44 @@ data class DiagnosticUiState(
     val devices: List<UsbDeviceSummary> = emptyList(),
     val selectedDeviceId: Int? = null,
     val selectedRadioModel: RadioModel = RadioModel.BAOFENG_UV5R,
-    val busy: Boolean = false,
-    val statusMessage: String? = null,
-    val statusIsError: Boolean = false,
+    val cableReadiness: CableReadiness = CableReadiness.DISCONNECTED,
+    val operation: OperationState = OperationState(),
+    val notice: StatusNotice? = null,
     val lastBackup: BackupSummary? = null,
     val savedBackups: List<StoredBackup> = emptyList(),
     val configuration: RadioConfiguration? = null,
     val configDirty: Boolean = false,
+    val localImage: LocalImageState = LocalImageState(),
+    val draftPrompt: DraftDecisionPrompt? = null,
+    val writeConfirmation: WriteConfirmation? = null,
+    val recoveryRequired: Boolean = false,
     val gridLocator: String? = null,
     val locating: Boolean = false,
     val locationPermissionGranted: Boolean = false,
-    val progress: OperationProgress? = null,
+    val simulated: Boolean = false,
 ) {
     val selectedDevice: UsbDeviceSummary?
         get() = devices.firstOrNull { it.deviceId == selectedDeviceId }
+
+    val busy: Boolean
+        get() = operation.isBusy
+
+    val statusMessage: String?
+        get() = if (operation.hasPriorityStatus) operation.message else notice?.message ?: operation.message
+
+    val statusIsError: Boolean
+        get() = if (operation.hasPriorityStatus) operation.error else notice?.error ?: false
+
+    val progress: OperationProgress?
+        get() = if (operation.isBusy) {
+            OperationProgress(
+                label = operation.message.orEmpty(),
+                completedBlocks = operation.completedBlocks,
+                totalBlocks = operation.totalBlocks,
+            )
+        } else {
+            null
+        }
 }
 
 private data class ReadOutcome(
@@ -104,6 +129,12 @@ private data class AppliedConfiguration(
     val image: RadioImage,
     val summary: BackupSummary,
 )
+
+private sealed interface PendingDraftAction {
+    data class ReadRadio(val deviceId: Int, val model: RadioModel) : PendingDraftAction
+    data class OpenBackup(val backup: StoredBackup) : PendingDraftAction
+    data class ImportCsv(val uri: Uri) : PendingDraftAction
+}
 
 class DiagnosticsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
@@ -121,7 +152,21 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val baseDirectory = app.getExternalFilesDir(null) ?: app.filesDir
         RadioBackupStore(File(baseDirectory, BACKUP_DIRECTORY))
     }
+    private val draftJournalStore by lazy {
+        DraftJournalStore(File(app.filesDir, DRAFT_JOURNAL_DIRECTORY))
+    }
+    private val writeIntentStore by lazy {
+        WriteIntentStore(File(app.filesDir, WRITE_RECOVERY_DIRECTORY))
+    }
+
+    private val stateLock = Any()
     private var lastReadImage: RadioImage? = null
+    private var operationCounter = 0L
+    private var confirmationCounter = 0L
+    private var draftActionCounter = 0L
+    private var pendingDraftAction: PendingDraftAction? = null
+    private var permissionPendingFor: Int? = null
+    private var permissionDeniedFor: Int? = null
 
     private val _uiState = MutableStateFlow(DiagnosticUiState())
     val uiState: StateFlow<DiagnosticUiState> = _uiState.asStateFlow()
@@ -143,51 +188,12 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
         ContextCompat.registerReceiver(app, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        restoreWriteRecoveryState()
+        restoreDraftJournal()
         refresh()
         refreshSavedBackups()
         if (hasLocationPermission()) {
             refreshGridLocator(showStatus = false)
-        }
-    }
-
-
-    fun deleteBackups(backups: List<StoredBackup>) {
-        if (backups.isEmpty() || _uiState.value.busy) return
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_backups_removing),
-                    statusIsError = false,
-                )
-            }
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    backups.forEach { backup -> backupStore.deleteSavedBackup(backup) }
-                    backups.size to backupStore.listSavedBackups()
-                }
-            }
-            result.onSuccess { (removed, remaining) ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        savedBackups = remaining,
-                        statusMessage = app.getString(R.string.msg_backups_removed, removed),
-                        statusIsError = false,
-                    )
-                }
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(
-                            R.string.msg_backups_remove_failed,
-                            error.message ?: error.javaClass.simpleName,
-                        ),
-                        statusIsError = true,
-                    )
-                }
-            }
         }
     }
 
@@ -197,14 +203,232 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun onGridLocatorPermissionDenied() {
-        _uiState.update {
-            it.copy(
-                locationPermissionGranted = false,
-                locating = false,
-                statusMessage = app.getString(R.string.msg_grid_permission_denied),
-                statusIsError = true,
+    private fun restoreWriteRecoveryState() {
+        if (!writeIntentStore.exists()) return
+        val token = ++operationCounter
+        _uiState.update { state ->
+            state.copy(
+                operation = OperationState(
+                    phase = OperationPhase.RECOVERY_REQUIRED,
+                    message = app.getString(R.string.msg_write_recovery_required),
+                    token = token,
+                    error = true,
+                ),
+                recoveryRequired = true,
             )
+        }
+    }
+
+    private fun restoreDraftJournal() {
+        if (!draftJournalStore.exists()) return
+        val snapshot = runCatching { draftJournalStore.load() }.getOrNull()
+        if (snapshot == null) {
+            setNotice(app.getString(R.string.msg_draft_recovery_failed), isError = true)
+            return
+        }
+        val entry = backupStore.verifySavedBackup(
+            imageFileName = snapshot.source.imageFileName,
+            expectedSha256 = snapshot.source.sha256,
+            expectedModel = snapshot.source.model,
+            expectedSize = snapshot.source.size,
+        )
+        if (entry == null) {
+            setNotice(app.getString(R.string.msg_draft_recovery_source_invalid), isError = true)
+            return
+        }
+        val image = runCatching { backupStore.loadSavedBackup(entry) }.getOrNull()
+        if (image == null) {
+            setNotice(app.getString(R.string.msg_draft_recovery_source_invalid), isError = true)
+            return
+        }
+        lastReadImage = image
+        val summary = entry.toSummary()
+        _uiState.update { state ->
+            state.copy(
+                lastBackup = summary,
+                configuration = snapshot.configuration,
+                configDirty = true,
+                localImage = LocalImageState(
+                    hasSource = true,
+                    hasDraft = true,
+                    recoveredDraft = true,
+                    sourceRevision = 1L,
+                    sourceModel = image.model,
+                    sourceSha256 = summary.sha256,
+                    sourceFileName = summary.imageFileName,
+                ),
+                notice = StatusNotice(app.getString(R.string.msg_draft_recovered)),
+            )
+        }
+    }
+
+    private fun StoredBackup.toSummary(): BackupSummary = BackupSummary(
+        modelName = identity.model.displayName,
+        firmwareLabel = identity.firmwareLabel,
+        baseType = identity.baseType,
+        size = size,
+        sha256 = sha256,
+        imageFileName = imageFile.name,
+        metadataFileName = metadataFile.name,
+        directoryPath = imageFile.parentFile?.absolutePath.orEmpty(),
+    )
+
+    private fun beginOperation(
+        phase: OperationPhase,
+        message: String,
+        totalBlocks: Int = 0,
+    ): Long? = synchronized(stateLock) {
+        val current = _uiState.value
+        if (current.operation.isBusy) return null
+        val token = ++operationCounter
+        _uiState.update { state ->
+            state.copy(
+                operation = OperationTransitions.begin(phase, message, token, totalBlocks),
+                notice = null,
+                draftPrompt = null,
+                writeConfirmation = null,
+            )
+        }
+        token
+    }
+
+    private fun updateOperation(token: Long, transform: (OperationState) -> OperationState) {
+        _uiState.update { state ->
+            if (state.operation.token != token) state else state.copy(operation = transform(state.operation))
+        }
+    }
+
+    private fun setNotice(message: String, isError: Boolean) {
+        _uiState.update { it.copy(notice = StatusNotice(message, isError)) }
+    }
+
+    private fun setNoticePreservingOperation(message: String, isError: Boolean) {
+        _uiState.update { state ->
+            if (state.operation.hasPriorityStatus) state else state.copy(notice = StatusNotice(message, isError))
+        }
+    }
+
+    private fun cableReadinessOf(state: DiagnosticUiState): CableReadiness =
+        OperationalRules.cableReadiness(
+            devices = state.devices,
+            selectedDeviceId = state.selectedDeviceId,
+            permissionPendingFor = permissionPendingFor,
+            permissionDeniedFor = permissionDeniedFor,
+        )
+
+    private fun updateCableState(
+        transform: (DiagnosticUiState) -> DiagnosticUiState,
+        clearWriteConfirmation: Boolean = false,
+    ) {
+        _uiState.update { state ->
+            val updated = transform(state)
+            updated.copy(
+                cableReadiness = cableReadinessOf(updated),
+                writeConfirmation = if (clearWriteConfirmation) null else updated.writeConfirmation,
+            )
+        }
+    }
+
+    private fun clearWriteConfirmation() {
+        _uiState.update { it.copy(writeConfirmation = null) }
+    }
+
+    private fun clearDraftJournal(): Boolean = try {
+        draftJournalStore.clear()
+        true
+    } catch (error: Exception) {
+        setNotice(
+            app.getString(
+                R.string.msg_draft_clear_failed,
+                error.message ?: error.javaClass.simpleName,
+            ),
+            isError = true,
+        )
+        false
+    }
+
+    private fun clearDraftJournalForOperation(token: Long): Boolean {
+        val error = runCatching { draftJournalStore.clear() }.exceptionOrNull() ?: return true
+        val message = app.getString(
+            R.string.msg_draft_clear_failed,
+            error.message ?: error.javaClass.simpleName,
+        )
+        updateOperation(token) { current ->
+            OperationTransitions.failed(current, token, message)
+        }
+        return false
+    }
+
+    private fun persistDraftSnapshot() {
+        val state = _uiState.value
+        val configuration = state.configuration ?: return
+        val summary = state.lastBackup ?: return
+        val source = DraftSource(
+            model = configuration.model,
+            firmwareLabel = summary.firmwareLabel,
+            baseType = summary.baseType,
+            size = summary.size,
+            sha256 = summary.sha256,
+            imageFileName = summary.imageFileName,
+            metadataFileName = summary.metadataFileName,
+            directoryPath = summary.directoryPath,
+        )
+        runCatching {
+            draftJournalStore.save(DraftSnapshot(source, configuration))
+        }.onFailure { error ->
+            setNotice(
+                app.getString(R.string.msg_draft_persist_failed, error.message ?: error.javaClass.simpleName),
+                isError = true,
+            )
+        }
+    }
+
+    private fun promptIfDirty(action: PendingDraftAction, description: String): Boolean {
+        if (!_uiState.value.configDirty) return false
+        val id = ++draftActionCounter
+        pendingDraftAction = action
+        _uiState.update { state ->
+            state.copy(
+                draftPrompt = DraftDecisionPrompt(id, description),
+                writeConfirmation = null,
+            )
+        }
+        return true
+    }
+
+    fun resolveDraftDecision(decision: DraftDecision) {
+        val prompt = _uiState.value.draftPrompt ?: return
+        if (_uiState.value.operation.isBusy) return
+        val action = pendingDraftAction
+        pendingDraftAction = null
+        _uiState.update { it.copy(draftPrompt = null) }
+        when (decision) {
+            DraftDecision.CANCEL -> setNotice(app.getString(R.string.msg_draft_kept), isError = false)
+            DraftDecision.DISCARD_AND_CONTINUE -> {
+                if (DraftDecisionRules.shouldContinue(decision, saveSucceeded = null)) {
+                    action?.let { executePendingDraftAction(it) }
+                }
+            }
+            DraftDecision.SAVE_DRAFT -> {
+                viewModelScope.launch {
+                    val saved = saveDraftOperation()
+                    if (DraftDecisionRules.shouldContinue(decision, saveSucceeded = saved)) {
+                        action?.let { executePendingDraftAction(it) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun executePendingDraftAction(action: PendingDraftAction) {
+        when (action) {
+            is PendingDraftAction.ReadRadio -> {
+                _uiState.update { it.copy(selectedDeviceId = action.deviceId, selectedRadioModel = action.model) }
+                updateCableState({ it }, clearWriteConfirmation = false)
+                executeReadRadio(action.deviceId, action.model)
+            }
+            is PendingDraftAction.OpenBackup -> executeLoadSavedBackup(action.backup)
+            is PendingDraftAction.ImportCsv -> executeImportCsv(action.uri)
         }
     }
 
@@ -217,69 +441,53 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (_uiState.value.locating) return
         viewModelScope.launch {
-            _uiState.update { state ->
-                state.copy(
+            _uiState.update {
+                it.copy(
                     locating = true,
                     locationPermissionGranted = true,
-                    statusMessage = if (showStatus) {
-                        app.getString(R.string.msg_grid_locating)
-                    } else {
-                        state.statusMessage
-                    },
-                    statusIsError = if (showStatus) false else state.statusIsError,
                 )
             }
-            val result = withContext(Dispatchers.IO) {
-                runCatching { currentLocation() }
+            if (showStatus) {
+                setNoticePreservingOperation(app.getString(R.string.msg_grid_locating), isError = false)
             }
+            val result = withContext(Dispatchers.IO) { runCatching { currentLocation() } }
             result.onSuccess { location ->
                 if (location == null) {
-                    _uiState.update { state ->
-                        state.copy(
-                            locating = false,
-                            locationPermissionGranted = true,
-                            statusMessage = if (showStatus) {
-                                app.getString(R.string.msg_grid_unavailable)
-                            } else {
-                                state.statusMessage
-                            },
-                            statusIsError = if (showStatus) true else state.statusIsError,
-                        )
+                    _uiState.update { it.copy(locating = false, locationPermissionGranted = true) }
+                    if (showStatus) {
+                        setNoticePreservingOperation(app.getString(R.string.msg_grid_unavailable), isError = true)
                     }
                 } else {
                     val grid = MaidenheadLocator.fromLatLon(location.latitude, location.longitude, 6)
-                    _uiState.update { state ->
-                        state.copy(
+                    _uiState.update {
+                        it.copy(
                             locating = false,
                             locationPermissionGranted = true,
                             gridLocator = grid,
-                            statusMessage = if (showStatus) {
-                                app.getString(R.string.msg_grid_updated, grid)
-                            } else {
-                                state.statusMessage
-                            },
-                            statusIsError = if (showStatus) false else state.statusIsError,
                         )
+                    }
+                    if (showStatus) {
+                        setNoticePreservingOperation(app.getString(R.string.msg_grid_updated, grid), isError = false)
                     }
                 }
             }.onFailure { error ->
-                _uiState.update { state ->
-                    state.copy(
-                        locating = false,
-                        locationPermissionGranted = true,
-                        statusMessage = if (showStatus) {
-                            app.getString(
-                                R.string.msg_grid_failed,
-                                error.message ?: error.javaClass.simpleName,
-                            )
-                        } else {
-                            state.statusMessage
-                        },
-                        statusIsError = if (showStatus) true else state.statusIsError,
+                _uiState.update { it.copy(locating = false, locationPermissionGranted = true) }
+                if (showStatus) {
+                    setNoticePreservingOperation(
+                        app.getString(
+                            R.string.msg_grid_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        isError = true,
                     )
                 }
             }
         }
+    }
+
+    fun onGridLocatorPermissionDenied() {
+        _uiState.update { it.copy(locationPermissionGranted = false, locating = false) }
+        setNoticePreservingOperation(app.getString(R.string.msg_grid_permission_denied), isError = true)
     }
 
     private suspend fun currentLocation(): Location? {
@@ -322,17 +530,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     }
 
                     @Deprecated("Deprecated in Java")
-                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {
-                        // No-op.
-                    }
-
-                    override fun onProviderEnabled(provider: String) {
-                        // No-op.
-                    }
-
-                    override fun onProviderDisabled(provider: String) {
-                        // No-op.
-                    }
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                    override fun onProviderEnabled(provider: String) = Unit
+                    override fun onProviderDisabled(provider: String) = Unit
                 }
                 try {
                     locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
@@ -366,29 +566,33 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { deviceLister.list() } }
             result.onSuccess { devices ->
-                _uiState.update { state ->
-                    val selected = state.selectedDeviceId
-                        ?.takeIf { id -> devices.any { it.deviceId == id } }
-                        ?: devices.firstOrNull { it.driverName != null }?.deviceId
-                        ?: devices.firstOrNull()?.deviceId
-                    val selectionChanged = selected != state.selectedDeviceId
-                    state.copy(
-                        devices = devices,
-                        selectedDeviceId = selected,
-                        statusMessage = if (selectionChanged) null else state.statusMessage,
-                        statusIsError = if (selectionChanged) false else state.statusIsError,
-                    )
-                }
+                updateCableState(
+                    transform = { state ->
+                        val selected = state.selectedDeviceId
+                            ?.takeIf { id -> devices.any { it.deviceId == id } }
+                            ?: devices.firstOrNull { it.driverName != null }?.deviceId
+                            ?: devices.firstOrNull()?.deviceId
+                        state.copy(
+                            devices = devices,
+                            selectedDeviceId = selected,
+                        )
+                    },
+                    clearWriteConfirmation = true,
+                )
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
                         devices = emptyList(),
                         selectedDeviceId = null,
-                        statusMessage = app.getString(
-                            R.string.msg_list_failed,
-                            error.message ?: error.javaClass.simpleName,
+                        cableReadiness = CableReadiness.DISCONNECTED,
+                        writeConfirmation = null,
+                        notice = StatusNotice(
+                            app.getString(
+                                R.string.msg_list_failed,
+                                error.message ?: error.javaClass.simpleName,
+                            ),
+                            error = true,
                         ),
-                        statusIsError = true,
                     )
                 }
             }
@@ -396,41 +600,32 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectDevice(deviceId: Int) {
-        _uiState.update { state ->
-            if (state.selectedDeviceId == deviceId) {
-                state
-            } else {
-                state.copy(
-                    selectedDeviceId = deviceId,
-                    statusMessage = null,
-                    statusIsError = false,
-                )
-            }
-        }
+        updateCableState(
+            transform = { state ->
+                if (state.selectedDeviceId == deviceId) state
+                else state.copy(selectedDeviceId = deviceId, notice = null)
+            },
+            clearWriteConfirmation = true,
+        )
     }
 
     fun selectRadioModel(model: RadioModel) {
-        _uiState.update { state ->
-            if (state.busy || state.selectedRadioModel == model) {
-                state
-            } else {
-                state.copy(
-                    selectedRadioModel = model,
-                    statusMessage = null,
-                    statusIsError = false,
-                )
-            }
-        }
+        if (_uiState.value.operation.isBusy || _uiState.value.selectedRadioModel == model) return
+        updateCableState(
+            transform = { state ->
+                state.copy(selectedRadioModel = model, notice = null)
+            },
+            clearWriteConfirmation = true,
+        )
     }
 
     fun onDeviceAttached(deviceId: Int) {
-        _uiState.update {
-            it.copy(
-                selectedDeviceId = deviceId,
-                statusMessage = null,
-                statusIsError = false,
-            )
-        }
+        permissionPendingFor = null
+        permissionDeniedFor = null
+        updateCableState(
+            transform = { it.copy(selectedDeviceId = deviceId, notice = null) },
+            clearWriteConfirmation = true,
+        )
         refresh()
         requestPermission(deviceId)
     }
@@ -438,11 +633,14 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun requestPermission(deviceId: Int) {
         val device = usbManager.deviceList.values.firstOrNull { it.deviceId == deviceId } ?: return
         if (usbManager.hasPermission(device)) {
-            setStatus(app.getString(R.string.msg_permission_granted), isError = false)
+            permissionPendingFor = null
+            permissionDeniedFor = null
+            setNotice(app.getString(R.string.msg_permission_granted), isError = false)
             refresh()
             return
         }
-
+        permissionPendingFor = deviceId
+        permissionDeniedFor = null
         val intent = Intent(ACTION_USB_PERMISSION).setPackage(app.packageName)
         val mutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             PendingIntent.FLAG_MUTABLE
@@ -456,21 +654,19 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag,
         )
         usbManager.requestPermission(device, pendingIntent)
-        setStatus(app.getString(R.string.msg_waiting_permission), isError = false)
+        updateCableState(
+            transform = { it.copy(notice = StatusNotice(app.getString(R.string.msg_waiting_permission))) },
+            clearWriteConfirmation = true,
+        )
     }
 
     fun checkTransport() {
         val device = selectedDeviceReadyForTransport() ?: return
-        if (_uiState.value.busy) return
-
+        val token = beginOperation(
+            OperationPhase.CHECKING_TRANSPORT,
+            app.getString(R.string.msg_opening_port, device.driverName),
+        ) ?: return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_opening_port, device.driverName),
-                    statusIsError = false,
-                )
-            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val port = deviceLister.findPort(device.deviceId)
@@ -485,19 +681,23 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { message ->
-                _uiState.update {
-                    it.copy(busy = false, statusMessage = message, statusIsError = false)
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        notice = StatusNotice(message),
+                        writeConfirmation = null,
+                    )
                 }
                 refresh()
             }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
                             R.string.msg_port_open_failed,
                             error.message ?: error.javaClass.simpleName,
                         ),
-                        statusIsError = true,
                     )
                 }
             }
@@ -506,16 +706,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     fun runLoopbackTest() {
         val device = selectedDeviceReadyForTransport() ?: return
-        if (_uiState.value.busy) return
-
+        val token = beginOperation(
+            OperationPhase.LOOPBACK,
+            app.getString(R.string.msg_probe_running),
+        ) ?: return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_probe_running),
-                    statusIsError = false,
-                )
-            }
             val outcome = withContext(Dispatchers.IO) {
                 val port = deviceLister.findPort(device.deviceId)
                 if (port == null) {
@@ -524,57 +719,67 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     transportProbe.runLoopback(UsbSerialTransport(port, usbManager))
                 }
             }
-            val message: String
-            val isError: Boolean
-            when (outcome) {
-                is ProbeOutcome.LoopbackVerified -> {
-                    message = app.getString(R.string.msg_loopback_ok, outcome.payloadHex)
-                    isError = false
-                }
-                is ProbeOutcome.LoopbackMismatch -> {
-                    message = app.getString(
+            val (message, isError) = when (outcome) {
+                is ProbeOutcome.LoopbackVerified ->
+                    app.getString(R.string.msg_loopback_ok, outcome.payloadHex) to false
+                is ProbeOutcome.LoopbackMismatch ->
+                    app.getString(
                         R.string.msg_loopback_mismatch,
                         outcome.expectedHex,
                         outcome.actualHex,
-                    )
-                    isError = true
-                }
-                is ProbeOutcome.NoResponse -> {
-                    message = app.getString(R.string.msg_loopback_no_response)
-                    isError = true
-                }
-                is ProbeOutcome.Failed -> {
-                    message = app.getString(R.string.msg_loopback_failed, outcome.message)
-                    isError = true
-                }
+                    ) to true
+                is ProbeOutcome.NoResponse ->
+                    app.getString(R.string.msg_loopback_no_response) to true
+                is ProbeOutcome.Failed ->
+                    app.getString(R.string.msg_loopback_failed, outcome.message) to true
             }
-            _uiState.update {
-                it.copy(busy = false, statusMessage = message, statusIsError = isError)
+            _uiState.update { state ->
+                if (state.operation.token != token) state else state.copy(
+                    operation = if (isError) {
+                        OperationTransitions.failed(state.operation, token, message)
+                    } else {
+                        OperationState()
+                    },
+                    notice = if (isError) null else StatusNotice(message),
+                )
             }
         }
     }
 
     fun readRadioAndSaveBackup() {
         val device = selectedDeviceReadyForTransport() ?: return
-        if (_uiState.value.busy) return
-        val driver = driverFor(_uiState.value.selectedRadioModel)
+        if (_uiState.value.operation.isBusy) return
+        val model = _uiState.value.selectedRadioModel
+        val description = app.getString(R.string.draft_prompt_read)
+        if (promptIfDirty(PendingDraftAction.ReadRadio(device.deviceId, model), description)) return
+        executeReadRadio(device.deviceId, model)
+    }
 
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    progress = null,
-                    statusMessage = app.getString(R.string.msg_radio_reading, driver.model.displayName),
-                    statusIsError = false,
-                )
+    private fun executeReadRadio(deviceId: Int, model: RadioModel) {
+        val device = _uiState.value.devices.firstOrNull { it.deviceId == deviceId }
+            ?: run {
+                setNotice(app.getString(R.string.msg_no_device_selected), isError = true)
+                return
             }
+        if (!device.hasPermission || device.driverName == null || device.portCount <= 0) {
+            updateCableState({ it }, clearWriteConfirmation = true)
+            setNotice(
+                transportBlockMessage(device) ?: app.getString(R.string.msg_permission_needed),
+                isError = true,
+            )
+            return
+        }
+        val driver = driverFor(model)
+        val token = beginOperation(
+            OperationPhase.READING,
+            app.getString(R.string.msg_radio_reading, driver.model.displayName),
+        ) ?: return
+        viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val port = deviceLister.findPort(device.deviceId)
+                    val port = deviceLister.findPort(deviceId)
                         ?: throw IOException(app.getString(R.string.msg_no_port))
-                    val image = driver.read(
-                        UsbSerialTransport(port, usbManager, driver.baudRate),
-                    )
+                    val image = driver.read(UsbSerialTransport(port, usbManager, driver.baudRate))
                     val saved = backupStore.save(image)
                     val configuration = RadioConfigurationCodecs.forModel(image.model).decode(image)
                     ReadOutcome(
@@ -594,126 +799,269 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { outcome ->
+                if (!clearDraftJournalForOperation(token)) {
+                    return@onSuccess
+                }
                 lastReadImage = outcome.image
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        progress = null,
-                        statusMessage = app.getString(
-                            R.string.msg_radio_read_ok,
-                            outcome.summary.modelName,
-                            outcome.summary.firmwareLabel,
-                            outcome.summary.size,
-                            outcome.summary.sha256,
+                val revision = _uiState.value.localImage.sourceRevision + 1L
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        notice = StatusNotice(
+                            app.getString(
+                                R.string.msg_radio_read_ok,
+                                outcome.summary.modelName,
+                                outcome.summary.firmwareLabel,
+                                outcome.summary.size,
+                                outcome.summary.sha256,
+                            ),
                         ),
-                        statusIsError = false,
                         lastBackup = outcome.summary,
                         configuration = outcome.configuration,
                         configDirty = false,
+                        localImage = LocalImageState(
+                            hasSource = true,
+                            sourceRevision = revision,
+                            sourceModel = outcome.image.model,
+                            sourceSha256 = outcome.summary.sha256,
+                            sourceFileName = outcome.summary.imageFileName,
+                        ),
+                        writeConfirmation = null,
                     )
                 }
                 refreshSavedBackups()
             }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        progress = null,
-                        statusMessage = app.getString(
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
                             R.string.msg_radio_read_failed,
                             error.message ?: error.javaClass.simpleName,
                         ),
-                        statusIsError = true,
                     )
                 }
             }
         }
     }
 
-    fun writeLastBackup() {
-        val image = lastReadImage
-        if (image == null) {
-            setStatus(app.getString(R.string.msg_write_no_backup), isError = true)
+    fun requestWriteConfirmation() {
+        val state = _uiState.value
+        val reason = OperationalRules.canRequestWrite(writeEligibility(state))
+        if (reason != null) {
+            setNotice(writeBlockMessage(reason), isError = true)
             return
         }
-        if (_uiState.value.configDirty) {
-            setStatus(app.getString(R.string.msg_config_apply_before_write), isError = true)
-            return
+        val summary = state.lastBackup ?: return
+        val device = state.selectedDevice ?: return
+        val id = ++confirmationCounter
+        _uiState.update {
+            it.copy(
+                writeConfirmation = WriteConfirmation(
+                    id = id,
+                    deviceId = device.deviceId,
+                    model = state.selectedRadioModel,
+                    imageSha256 = summary.sha256,
+                    imageFileName = summary.imageFileName,
+                    firmwareLabel = summary.firmwareLabel,
+                    sourceRevision = state.localImage.sourceRevision,
+                ),
+                notice = null,
+            )
         }
-        val device = selectedDeviceReadyForTransport() ?: return
-        if (_uiState.value.busy) return
-        val driver = driverFor(image.model)
+    }
 
+    fun cancelWriteConfirmation() {
+        if (_uiState.value.operation.isBusy) return
+        clearWriteConfirmation()
+    }
+
+    fun confirmWrite(confirmationId: Long) {
+        val state = _uiState.value
+        val confirmation = state.writeConfirmation?.takeIf { it.id == confirmationId }
+        if (confirmation == null) {
+            setNotice(app.getString(R.string.msg_write_confirmation_stale), isError = true)
+            return
+        }
+        val image = lastReadImage
+        val reason = OperationalRules.canExecuteWrite(confirmation, writeEligibility(state))
+        if (image == null || reason != null) {
+            clearWriteConfirmation()
+            setNotice(
+                if (image == null) app.getString(R.string.msg_write_no_backup)
+                else writeBlockMessage(reason ?: WriteBlockReason.STALE_CONFIRMATION),
+                isError = true,
+            )
+            return
+        }
+        val driver = driverFor(image.model)
+        val token = beginOperation(
+            OperationPhase.PREPARING_WRITE,
+            app.getString(R.string.msg_write_preparing),
+        ) ?: return
         viewModelScope.launch {
-            val preparing = OperationProgress(app.getString(R.string.msg_write_preparing))
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    progress = preparing,
-                    statusMessage = preparing.label,
-                    statusIsError = false,
-                )
+            val freshReason = OperationalRules.canExecuteWrite(
+                confirmation,
+                writeEligibility(_uiState.value, treatOperationAsIdle = true),
+            )
+            if (freshReason != null) {
+                updateOperation(token) {
+                    OperationTransitions.failed(it, token, writeBlockMessage(freshReason))
+                }
+                return@launch
             }
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val port = deviceLister.findPort(device.deviceId)
-                        ?: throw IOException(app.getString(R.string.msg_no_port))
-                    driver.write(
-                        transport = UsbSerialTransport(port, usbManager, driver.baudRate),
-                        image = image,
-                    ) { progress ->
-                        val operation = progress.toOperationProgress()
-                        _uiState.update {
-                            it.copy(
-                                progress = operation,
-                                statusMessage = operation.label,
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (image.sha256 != confirmation.imageSha256) {
+                            throw RadioException(writeBlockMessage(WriteBlockReason.STALE_CONFIRMATION))
+                        }
+                        val transportReason = OperationalRules.canExecuteWrite(
+                            confirmation,
+                            writeEligibility(_uiState.value, treatOperationAsIdle = true),
+                        )
+                        if (transportReason != null) {
+                            throw RadioException(writeBlockMessage(transportReason))
+                        }
+                        val port = deviceLister.findPort(confirmation.deviceId)
+                            ?: throw IOException(app.getString(R.string.msg_no_port))
+                        if (!usbManager.hasPermission(port.device)) {
+                            throw IOException(app.getString(R.string.msg_permission_needed))
+                        }
+                        writeIntentStore.save(
+                            sourceSha256 = confirmation.imageSha256,
+                            imageFileName = confirmation.imageFileName,
+                            model = confirmation.model,
+                            deviceId = confirmation.deviceId,
+                        )
+                        val verified = driver.write(
+                            transport = UsbSerialTransport(port, usbManager, driver.baudRate),
+                            image = image,
+                        ) { progress ->
+                            val operationProgress = progress.toOperationProgress()
+                            updateOperation(token) { current ->
+                                OperationTransitions.progress(
+                                    current = current,
+                                    token = token,
+                                    phase = operationProgress.phase,
+                                    message = operationProgress.label,
+                                    completedBlocks = operationProgress.completedBlocks,
+                                    totalBlocks = operationProgress.totalBlocks,
+                                )
+                            }
+                        }
+                        if (!verified.bytes.contentEquals(image.bytes)) {
+                            throw RadioException(
+                                "Read-back image did not match the source backup. " +
+                                    "Restore the known-good backup before relying on the radio.",
                             )
                         }
+                        writeIntentStore.clear()
+                        verified
                     }
                 }
-            }
-            result.onSuccess { verified ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        progress = null,
-                        statusMessage = app.getString(
-                            R.string.msg_write_verified,
-                            verified.identity.model.displayName,
-                            verified.identity.firmwareLabel,
-                            verified.size,
-                            verified.sha256,
+                result.onSuccess { verified ->
+                    _uiState.update { state ->
+                        if (state.operation.token != token) state else state.copy(
+                            operation = OperationTransitions.verified(
+                                state.operation,
+                                token,
+                                app.getString(
+                                    R.string.msg_write_verified,
+                                    verified.identity.model.displayName,
+                                    verified.identity.firmwareLabel,
+                                    verified.size,
+                                    verified.sha256,
+                                ),
+                            ),
+                            recoveryRequired = false,
+                            notice = null,
+                        )
+                    }
+                }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    val mayHaveWritten = writeIntentStore.exists()
+                    _uiState.update { state ->
+                        if (state.operation.token != token) state else state.copy(
+                            operation = OperationTransitions.failed(
+                                state.operation,
+                                token,
+                                app.getString(
+                                    if (mayHaveWritten) {
+                                        R.string.msg_write_failed_recovery
+                                    } else {
+                                        R.string.msg_write_failed_keep_original
+                                    },
+                                    error.message ?: error.javaClass.simpleName,
+                                ),
+                                recoveryRequired = mayHaveWritten,
+                            ),
+                            recoveryRequired = mayHaveWritten,
+                            notice = null,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                val mayHaveWritten = writeIntentStore.exists()
+                _uiState.update { state ->
+                    state.copy(
+                        operation = OperationTransitions.failed(
+                            state.operation,
+                            token,
+                            if (mayHaveWritten) {
+                                app.getString(R.string.msg_write_recovery_required)
+                            } else {
+                                app.getString(R.string.msg_write_failed_keep_original, "cancelled")
+                            },
+                            recoveryRequired = mayHaveWritten,
                         ),
-                        statusIsError = false,
+                        recoveryRequired = mayHaveWritten,
                     )
                 }
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        progress = null,
-                        statusMessage = app.getString(
-                            R.string.msg_write_failed,
-                            error.message ?: error.javaClass.simpleName,
-                        ),
-                        statusIsError = true,
-                    )
-                }
+                throw cancelled
             }
         }
     }
 
-
+    fun clearRecoveryWarning() {
+        if (_uiState.value.operation.isBusy) return
+        if (lastReadImage == null) {
+            setNotice(app.getString(R.string.msg_recovery_source_required), isError = true)
+            return
+        }
+        runCatching { writeIntentStore.clear() }.onFailure { error ->
+            setNotice(
+                app.getString(
+                    R.string.msg_recovery_clear_failed,
+                    error.message ?: error.javaClass.simpleName,
+                ),
+                isError = true,
+            )
+            return
+        }
+        _uiState.update { state ->
+            state.copy(
+                recoveryRequired = false,
+                operation = OperationState(),
+                notice = StatusNotice(app.getString(R.string.msg_recovery_cleared)),
+                writeConfirmation = null,
+            )
+        }
+    }
 
     fun loadSavedBackup(backup: StoredBackup) {
-        if (_uiState.value.busy) return
+        if (_uiState.value.operation.isBusy) return
+        val description = app.getString(R.string.draft_prompt_open_backup, backup.imageFile.name)
+        if (promptIfDirty(PendingDraftAction.OpenBackup(backup), description)) return
+        executeLoadSavedBackup(backup)
+    }
+
+    private fun executeLoadSavedBackup(backup: StoredBackup) {
+        val token = beginOperation(
+            OperationPhase.OPENING_BACKUP,
+            app.getString(R.string.msg_backup_loading),
+        ) ?: return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_backup_loading),
-                    statusIsError = false,
-                )
-            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val image = backupStore.loadSavedBackup(backup)
@@ -722,39 +1070,40 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { (image, configuration) ->
+                if (!clearDraftJournalForOperation(token)) {
+                    return@onSuccess
+                }
                 lastReadImage = image
-                val summary = BackupSummary(
-                    modelName = backup.identity.model.displayName,
-                    firmwareLabel = backup.identity.firmwareLabel,
-                    baseType = backup.identity.baseType,
-                    size = backup.size,
-                    sha256 = backup.sha256,
-                    imageFileName = backup.imageFile.name,
-                    metadataFileName = backup.metadataFile.name,
-                    directoryPath = backup.imageFile.parentFile?.absolutePath.orEmpty(),
-                )
-                _uiState.update {
-                    it.copy(
-                        busy = false,
+                val summary = backup.toSummary()
+                val revision = _uiState.value.localImage.sourceRevision + 1L
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
                         lastBackup = summary,
                         configuration = configuration,
                         configDirty = false,
-                        statusMessage = app.getString(
-                            R.string.msg_backup_loaded,
-                            backup.imageFile.name,
+                        localImage = LocalImageState(
+                            hasSource = true,
+                            sourceRevision = revision,
+                            sourceModel = image.model,
+                            sourceSha256 = summary.sha256,
+                            sourceFileName = summary.imageFileName,
                         ),
-                        statusIsError = false,
+                        notice = StatusNotice(
+                            app.getString(R.string.msg_backup_loaded, backup.imageFile.name),
+                        ),
+                        writeConfirmation = null,
                     )
                 }
             }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
                             R.string.msg_backup_load_failed,
                             error.message ?: error.javaClass.simpleName,
                         ),
-                        statusIsError = true,
                     )
                 }
             }
@@ -764,10 +1113,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun updateChannel(channel: RadioChannel) {
         val state = _uiState.value
         val configuration = state.configuration ?: run {
-            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+            setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
             return
         }
-        if (state.busy) return
+        if (state.operation.isBusy) return
         val channels = configuration.channels
             .filterNot { it.location == channel.location }
             .plus(channel)
@@ -776,32 +1125,34 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 configuration = configuration.copy(channels = channels),
                 configDirty = true,
-                statusIsError = false,
+                localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                writeConfirmation = null,
             )
         }
+        persistDraftSnapshot()
     }
 
     fun deleteChannel(location: Int) {
         val state = _uiState.value
         val configuration = state.configuration ?: return
-        if (state.busy) return
+        if (state.operation.isBusy) return
         _uiState.update {
             it.copy(
                 configuration = configuration.copy(
-                    channels = configuration.channels.filterNot { channel ->
-                        channel.location == location
-                    },
+                    channels = configuration.channels.filterNot { channel -> channel.location == location },
                 ),
                 configDirty = true,
-                statusIsError = false,
+                localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                writeConfirmation = null,
             )
         }
+        persistDraftSnapshot()
     }
 
     fun updateSetting(id: String, value: Int) {
         val state = _uiState.value
         val configuration = state.configuration ?: return
-        if (state.busy) return
+        if (state.operation.isBusy) return
         val settings = configuration.settings.map { setting ->
             if (setting.id == id) setting.copy(value = value) else setting
         }
@@ -809,110 +1160,138 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 configuration = configuration.copy(settings = settings),
                 configDirty = true,
-                statusIsError = false,
+                localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                writeConfirmation = null,
             )
         }
+        persistDraftSnapshot()
     }
 
     fun applyConfiguration() {
-        val image = lastReadImage ?: run {
-            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
-            return
-        }
-        val configuration = _uiState.value.configuration ?: return
-        if (_uiState.value.busy) return
-
+        if (_uiState.value.operation.isBusy) return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_config_applying),
-                    statusIsError = false,
+            saveDraftOperation()
+        }
+    }
+
+    private suspend fun saveDraftOperation(): Boolean {
+        val state = _uiState.value
+        val image = lastReadImage
+        val configuration = state.configuration
+        if (image == null || configuration == null) {
+            setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
+            return false
+        }
+        val token = beginOperation(
+            OperationPhase.APPLYING_DRAFT,
+            app.getString(R.string.msg_config_applying),
+        ) ?: return false
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val codec = RadioConfigurationCodecs.forModel(image.model)
+                val updated = codec.encode(image, configuration)
+                val saved = backupStore.save(updated)
+                AppliedConfiguration(
+                    image = updated,
+                    summary = BackupSummary(
+                        modelName = updated.identity.model.displayName,
+                        firmwareLabel = updated.identity.firmwareLabel,
+                        baseType = updated.identity.baseType,
+                        size = updated.size,
+                        sha256 = saved.sha256,
+                        imageFileName = saved.imageFile.name,
+                        metadataFileName = saved.metadataFile.name,
+                        directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
+                    ),
                 )
             }
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val codec = RadioConfigurationCodecs.forModel(image.model)
-                    val updated = codec.encode(image, configuration)
-                    val saved = backupStore.save(updated)
-                    AppliedConfiguration(
-                        image = updated,
-                        summary = BackupSummary(
-                            modelName = updated.identity.model.displayName,
-                            firmwareLabel = updated.identity.firmwareLabel,
-                            baseType = updated.identity.baseType,
-                            size = updated.size,
-                            sha256 = saved.sha256,
-                            imageFileName = saved.imageFile.name,
-                            metadataFileName = saved.metadataFile.name,
-                            directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
-                        ),
-                    )
+        }
+        return result.fold(
+            onSuccess = { applied ->
+                if (!clearDraftJournalForOperation(token)) {
+                    return@fold false
                 }
-            }
-            result.onSuccess { applied ->
                 lastReadImage = applied.image
-                _uiState.update {
-                    it.copy(
-                        busy = false,
+                val revision = _uiState.value.localImage.sourceRevision + 1L
+                _uiState.update { current ->
+                    if (current.operation.token != token) current else current.copy(
+                        operation = OperationState(),
                         configDirty = false,
                         lastBackup = applied.summary,
-                        statusMessage = app.getString(
-                            R.string.msg_config_applied,
-                            applied.summary.imageFileName,
-                            applied.summary.size,
-                            applied.summary.sha256,
+                        localImage = LocalImageState(
+                            hasSource = true,
+                            sourceRevision = revision,
+                            sourceModel = applied.image.model,
+                            sourceSha256 = applied.summary.sha256,
+                            sourceFileName = applied.summary.imageFileName,
                         ),
-                        statusIsError = false,
+                        notice = StatusNotice(
+                            app.getString(
+                                R.string.msg_config_applied,
+                                applied.summary.imageFileName,
+                                applied.summary.size,
+                                applied.summary.sha256,
+                            ),
+                        ),
+                        writeConfirmation = null,
                     )
                 }
                 refreshSavedBackups()
-            }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(
+                true
+            },
+            onFailure = { error ->
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
                             R.string.msg_config_invalid,
                             error.message ?: error.javaClass.simpleName,
                         ),
-                        statusIsError = true,
                     )
                 }
-            }
-        }
+                false
+            },
+        )
     }
 
     fun discardConfigurationChanges() {
         val image = lastReadImage ?: return
-        if (_uiState.value.busy) return
+        if (_uiState.value.operation.isBusy) return
         val configuration = runCatching {
             RadioConfigurationCodecs.forModel(image.model).decode(image)
         }.getOrNull() ?: return
+        if (!clearDraftJournal()) return
         _uiState.update {
             it.copy(
                 configuration = configuration,
                 configDirty = false,
-                statusMessage = app.getString(R.string.msg_config_discarded),
-                statusIsError = false,
+                localImage = it.localImage.copy(hasSource = true, hasDraft = false, recoveredDraft = false),
+                notice = StatusNotice(app.getString(R.string.msg_config_discarded)),
+                operation = OperationState(),
+                writeConfirmation = null,
             )
         }
     }
 
     fun importCsv(uri: Uri) {
         val state = _uiState.value
-        val configuration = state.configuration ?: run {
-            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+        if (state.configuration == null) {
+            setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
             return
         }
-        if (state.busy) return
+        if (state.operation.isBusy) return
+        if (promptIfDirty(PendingDraftAction.ImportCsv(uri), app.getString(R.string.draft_prompt_import_csv))) return
+        executeImportCsv(uri)
+    }
+
+    private fun executeImportCsv(uri: Uri) {
+        val configuration = _uiState.value.configuration ?: return
+        val token = beginOperation(
+            OperationPhase.IMPORTING_CSV,
+            app.getString(R.string.msg_csv_importing),
+        ) ?: return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_csv_importing),
-                    statusIsError = false,
-                )
-            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val text = app.contentResolver.openInputStream(uri)
@@ -924,27 +1303,28 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { imported ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
                         configuration = imported,
                         configDirty = true,
-                        statusMessage = app.getString(
-                            R.string.msg_csv_imported,
-                            imported.channels.size,
+                        localImage = state.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                        notice = StatusNotice(
+                            app.getString(R.string.msg_csv_imported, imported.channels.size),
                         ),
-                        statusIsError = false,
+                        writeConfirmation = null,
                     )
                 }
+                persistDraftSnapshot()
             }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
                             R.string.msg_csv_import_failed,
                             error.message ?: error.javaClass.simpleName,
                         ),
-                        statusIsError = true,
                     )
                 }
             }
@@ -952,26 +1332,20 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun exportCsv(uri: Uri) {
-        val state = _uiState.value
-        val configuration = state.configuration ?: run {
-            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+        val configuration = _uiState.value.configuration ?: run {
+            setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
             return
         }
-        if (state.busy) return
+        if (_uiState.value.operation.isBusy) return
+        val token = beginOperation(
+            OperationPhase.EXPORTING_CSV,
+            app.getString(R.string.msg_csv_exporting),
+        ) ?: return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    busy = true,
-                    statusMessage = app.getString(R.string.msg_csv_exporting),
-                    statusIsError = false,
-                )
-            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val issues = RadioConfigurationValidator.validate(configuration)
-                    if (issues.isNotEmpty()) {
-                        throw RadioConfigurationException(issues)
-                    }
+                    if (issues.isNotEmpty()) throw RadioConfigurationException(issues)
                     val csv = ChirpCsv.export(configuration)
                     app.contentResolver.openOutputStream(uri, "wt")
                         ?.bufferedWriter(Charsets.UTF_8)
@@ -981,44 +1355,117 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             result.onSuccess { count ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(R.string.msg_csv_exported, count),
-                        statusIsError = false,
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        notice = StatusNotice(app.getString(R.string.msg_csv_exported, count)),
                     )
                 }
             }.onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        busy = false,
-                        statusMessage = app.getString(
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
                             R.string.msg_csv_export_failed,
                             error.message ?: error.javaClass.simpleName,
                         ),
-                        statusIsError = true,
                     )
                 }
             }
         }
     }
 
-    private fun RadioWriteProgress.toOperationProgress(): OperationProgress = when (phase) {
-        RadioWritePhase.PREPARING -> OperationProgress(
-            label = app.getString(R.string.msg_write_preparing),
+    fun deleteBackups(backups: List<StoredBackup>) {
+        if (backups.isEmpty()) return
+        if (_uiState.value.operation.isBusy) {
+            setNotice(app.getString(R.string.msg_operation_in_progress), isError = true)
+            return
+        }
+        val state = _uiState.value
+        val recoverySource = if (state.recoveryRequired) {
+            val marker = runCatching { writeIntentStore.load() }.getOrNull()
+            val source = marker?.get("image")
+            if (source == null) {
+                setNotice(app.getString(R.string.msg_backup_protected), isError = true)
+                return
+            }
+            source
+        } else {
+            null
+        }
+        val blocked = backups.any { backup ->
+            !OperationalRules.canDeleteBackup(
+                imageFileName = backup.imageFile.name,
+                activeSourceFileName = state.lastBackup?.imageFileName,
+                hasDraft = state.configDirty || state.localImage.hasDraft,
+                recoveryRequired = state.recoveryRequired,
+                recoverySourceFileName = recoverySource,
+            )
+        }
+        if (blocked) {
+            setNotice(app.getString(R.string.msg_backup_protected), isError = true)
+            return
+        }
+        val token = beginOperation(
+            OperationPhase.DELETING_BACKUPS,
+            app.getString(R.string.msg_backups_removing),
+        ) ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    backups.forEach { backup -> backupStore.deleteSavedBackup(backup) }
+                    backups.size to backupStore.listSavedBackups()
+                }
+            }
+            result.onSuccess { (removed, remaining) ->
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        savedBackups = remaining,
+                        notice = StatusNotice(app.getString(R.string.msg_backups_removed, removed)),
+                    )
+                }
+            }.onFailure { error ->
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
+                            R.string.msg_backups_remove_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private data class OperationProgressUpdate(
+        val phase: OperationPhase,
+        val label: String,
+        val completedBlocks: Int = 0,
+        val totalBlocks: Int = 0,
+    )
+
+    private fun RadioWriteProgress.toOperationProgress(): OperationProgressUpdate = when (phase) {
+        RadioWritePhase.PREPARING -> OperationProgressUpdate(
+            OperationPhase.PREPARING_WRITE,
+            app.getString(R.string.msg_write_preparing),
         )
-        RadioWritePhase.WRITING -> OperationProgress(
-            label = app.getString(R.string.msg_write_progress, completedBlocks, totalBlocks),
-            completedBlocks = completedBlocks,
-            totalBlocks = totalBlocks,
+        RadioWritePhase.WRITING -> OperationProgressUpdate(
+            OperationPhase.WRITING,
+            app.getString(R.string.msg_write_progress, completedBlocks, totalBlocks),
+            completedBlocks,
+            totalBlocks,
         )
-        RadioWritePhase.VERIFYING -> OperationProgress(
-            label = app.getString(R.string.msg_write_verifying),
+        RadioWritePhase.VERIFYING -> OperationProgressUpdate(
+            OperationPhase.VERIFYING,
+            app.getString(R.string.msg_write_verifying),
         )
-        RadioWritePhase.DONE -> OperationProgress(
-            label = app.getString(R.string.msg_write_done),
-            completedBlocks = completedBlocks,
-            totalBlocks = totalBlocks,
+        RadioWritePhase.DONE -> OperationProgressUpdate(
+            OperationPhase.VERIFYING,
+            app.getString(R.string.msg_write_done),
         )
     }
 
@@ -1026,37 +1473,82 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         drivers[model] ?: throw RadioException("Unsupported radio model: ${model.displayName}")
 
     private fun selectedDeviceReadyForTransport(): UsbDeviceSummary? {
-        val device = _uiState.value.selectedDevice ?: return null
-        if (!device.hasPermission) {
-            setStatus(app.getString(R.string.msg_permission_needed), isError = true)
+        val device = _uiState.value.selectedDevice
+        if (device == null) {
+            setNotice(app.getString(R.string.msg_no_device_selected), isError = true)
             return null
         }
-        if (device.driverName == null) {
-            setStatus(app.getString(R.string.msg_no_driver), isError = true)
+        val blockMessage = transportBlockMessage(device)
+        if (blockMessage != null) {
+            setNotice(blockMessage, isError = true)
             return null
         }
         return device
     }
 
+    private fun transportBlockMessage(device: UsbDeviceSummary): String? = when {
+        !device.hasPermission -> app.getString(R.string.msg_permission_needed)
+        device.driverName == null -> app.getString(R.string.msg_no_driver)
+        device.portCount <= 0 -> app.getString(R.string.msg_no_port)
+        else -> null
+    }
+
+    private fun writeEligibility(
+        state: DiagnosticUiState,
+        treatOperationAsIdle: Boolean = false,
+    ): WriteEligibilityInput {
+        val image = lastReadImage
+        val device = state.selectedDevice
+        return WriteEligibilityInput(
+            busy = if (treatOperationAsIdle) false else state.operation.isBusy,
+            hasSource = image != null && state.lastBackup != null,
+            dirtyDraft = state.configDirty,
+            recoveryRequired = state.recoveryRequired || state.operation.isRecoveryRequired,
+            selectedModel = state.selectedRadioModel,
+            imageModel = image?.model,
+            imageSha256 = state.lastBackup?.sha256,
+            sourceRevision = state.localImage.sourceRevision,
+            device = device,
+            portAvailable = device?.let { it.portCount > 0 } ?: false,
+        )
+    }
+
+    private fun writeBlockMessage(reason: WriteBlockReason): String = when (reason) {
+        WriteBlockReason.NO_SOURCE -> app.getString(R.string.msg_write_no_backup)
+        WriteBlockReason.DIRTY_DRAFT -> app.getString(R.string.msg_config_apply_before_write)
+        WriteBlockReason.RECOVERY_REQUIRED -> app.getString(R.string.msg_write_recovery_required)
+        WriteBlockReason.NO_DEVICE -> app.getString(R.string.msg_no_device_selected)
+        WriteBlockReason.PERMISSION_REQUIRED -> app.getString(R.string.msg_permission_needed)
+        WriteBlockReason.UNSUPPORTED_DRIVER -> app.getString(R.string.msg_no_driver)
+        WriteBlockReason.NO_PORT -> app.getString(R.string.msg_no_port)
+        WriteBlockReason.MODEL_MISMATCH -> app.getString(R.string.msg_write_model_mismatch)
+        WriteBlockReason.BUSY -> app.getString(R.string.msg_operation_in_progress)
+        WriteBlockReason.STALE_CONFIRMATION -> app.getString(R.string.msg_write_confirmation_stale)
+    }
+
     private fun handlePermissionResult(intent: Intent) {
         val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
         val deviceId = intent.usbDeviceExtra()?.deviceId
+        permissionPendingFor = null
         if (granted) {
-            _uiState.update {
-                it.copy(
-                    selectedDeviceId = deviceId ?: it.selectedDeviceId,
-                    statusMessage = app.getString(R.string.msg_permission_granted),
-                    statusIsError = false,
-                )
-            }
+            permissionDeniedFor = null
+            updateCableState(
+                transform = {
+                    it.copy(
+                        selectedDeviceId = deviceId ?: it.selectedDeviceId,
+                        notice = StatusNotice(app.getString(R.string.msg_permission_granted)),
+                    )
+                },
+                clearWriteConfirmation = true,
+            )
         } else {
-            setStatus(app.getString(R.string.msg_permission_denied), isError = true)
+            if (deviceId != null) permissionDeniedFor = deviceId
+            updateCableState(
+                transform = { it.copy(notice = StatusNotice(app.getString(R.string.msg_permission_denied), error = true)) },
+                clearWriteConfirmation = true,
+            )
         }
         refresh()
-    }
-
-    private fun setStatus(message: String, isError: Boolean) {
-        _uiState.update { it.copy(statusMessage = message, statusIsError = isError) }
     }
 
     override fun onCleared() {
@@ -1067,6 +1559,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         const val ACTION_USB_PERMISSION = "org.hamconfig.action.USB_PERMISSION"
         private const val BACKUP_DIRECTORY = "backups"
+        private const val DRAFT_JOURNAL_DIRECTORY = "draft-journal"
+        private const val WRITE_RECOVERY_DIRECTORY = "write-recovery"
         private const val LOCATION_PROVIDER_TIMEOUT_MS = 4_000L
     }
 }

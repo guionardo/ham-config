@@ -97,6 +97,19 @@ class RadioBackupStore(
             .sortedByDescending { it.imageFile.lastModified() }
     }
 
+    fun verifySavedBackup(
+        imageFileName: String,
+        expectedSha256: String,
+        expectedModel: RadioModel? = null,
+        expectedSize: Int? = null,
+    ): StoredBackup? {
+        val entry = listSavedBackups().firstOrNull { it.imageFile.name == imageFileName } ?: return null
+        if (entry.sha256 != expectedSha256) return null
+        if (expectedModel != null && entry.identity.model != expectedModel) return null
+        if (expectedSize != null && entry.size != expectedSize) return null
+        return runCatching { loadSavedBackup(entry); entry }.getOrNull()
+    }
+
     fun deleteSavedBackup(backup: StoredBackup) {
         val canonicalDirectory = directory.canonicalFile
         val imageFile = backup.imageFile.canonicalFile
