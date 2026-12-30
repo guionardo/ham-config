@@ -12,3 +12,7 @@ captures/
 *.aab
 *.keystore
 *.jks
+
+# Python screenshot qualification helper
+__pycache__/
+*.py[cod]

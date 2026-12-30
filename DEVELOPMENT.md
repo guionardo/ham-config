@@ -152,6 +152,20 @@ Note for MIUI/Xiaomi phones: if installation fails with
 **USB debugging (Security settings)**) in Developer options. Some MIUI versions
 also require a signed-in Mi account and SIM for that toggle.
 
+## Android UI qualification
+
+For visible UI changes, follow the
+[Android UI validation protocol](docs/testing/android-ui-validation.md). The
+capture helper requires ADB and Python 3.9+ on the development machine.
+It checks the UI hierarchy and produces a provisional PNG for visual review,
+without changing device settings or app data.
+
+Run its host-only tests with:
+
+```sh
+python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'
+```
+
 ## USB and radio testing
 
 Start with USB transport testing before connecting a radio. A loopback or test

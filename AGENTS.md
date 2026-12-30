@@ -38,6 +38,25 @@ captured image or byte fixture. Hardware tests should be clearly marked and
 must preserve a known-good backup. Run the full Gradle test suite before a pull
 request.
 
+## Android UI Qualification
+
+For changes visible to the user, follow
+[`docs/testing/android-ui-validation.md`](docs/testing/android-ui-validation.md).
+This applies to both human contributors and coding agents (including OpenCode
+and Codex).
+
+- Build, test and install the exact revision being qualified.
+- Verify the focused app, destination and contextual UI state before and after
+  each capture; a successful tap or fixed delay is not proof of navigation.
+- Use `scripts/capture-ui.sh` to obtain a provisional screenshot, then inspect
+  the actual image and publish it only after visual confirmation.
+- Record compact/wide and light/dark coverage as applicable, exact commit,
+  device, build/test results, capture checks and remaining gaps in the
+  screenshot README. Never label unchecked evidence as passing.
+- UI capture is non-destructive: do not program a radio, delete backups,
+  clear app data or overwrite pending edits. Restore the device's theme and
+  orientation after testing.
+
 ## Commit & Pull Request Guidelines
 
 Use short, imperative commit subjects (for example,

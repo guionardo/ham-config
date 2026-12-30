@@ -1,7 +1,7 @@
 # Ham Config
 
 Ham Config is an open-source Android application for backing up, editing, and
-restoring configurations on amateur radios over USB.
+restoring configurations on VHF/UHF handheld radios (HTs) over USB.
 
 Initial targets:
 
@@ -72,6 +72,11 @@ and works offline after installation, and the repository includes supported
 hardware/limitations documentation, a release verification checklist,
 synthetic protocol fixtures, licensing notices, and repeatable debug/release
 builds.
+
+Phase 6 refines the user experience incrementally, without changing the radio
+protocol or write-safety contracts. The plan is tracked in
+[#20](https://github.com/guionardo/ham-config/issues/20) and the
+[roadmap](.planning/ROADMAP.md).
 
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device

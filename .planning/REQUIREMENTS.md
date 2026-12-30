@@ -59,6 +59,13 @@
 | CONFIG-01–07 | Phase 4 | Complete: editor, validation, CHIRP CSV, backup retention, and saved-backup loading for UV-5R/UV-5RA/UV-S9 and RT-85 |
 | SAFE-01–04 | Phase 5 | Complete for v0.1.0: confirmed verified writes, offline app, supported-hardware docs, release checklist, tests, and notices |
 
+| UI/UX refinement of existing CONFIG, USB and SAFE requirements | Phase 6 (#20–#27) | Incremental follow-up; see roadmap and issue acceptance criteria |
+
+Phase 6 improves the presentation and discoverability of the listed
+requirements without redefining or reopening the v1 protocol and safety
+requirements. Track its implementation and qualification separately in
+the linked issues.
+
 **Coverage:** 19 v1 requirements; 18 complete, with USB-03 remaining open for unvalidated cable chipsets in #7.
 
 ---
