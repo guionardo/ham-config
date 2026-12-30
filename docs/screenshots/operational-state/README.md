@@ -5,7 +5,8 @@
 - Feature / issue: issue #22 (Phase 6.2 — Model operational state and protect
   pending configuration edits), PR #31 references #20
 - Branch: `feat/22-operational-state`
-- Tested revision: `bd2e86b352ea5c19765b40a56b1f63f64fb865a1` (review-fix commit)
+- Screenshot evidence revision: `bd2e86b352ea5c19765b40a56b1f63f64fb865a1` (review-fix commit)
+- Final P2 verification commit: `ee72a19a70a86cddc500c9e7cf7dade64d354628`
 - Local changes during validation: none to application/runtime code; only
   screenshot evidence and this README were added for publication.
 - Date: 2026-12-30
@@ -23,6 +24,10 @@
   device using the debug simulation harness. Four existing `write-recovery`
   screenshots were replaced because the old single-button recovery card is no
   longer present.
+- The final P2 follow-up commit `ee72a19a70a86cddc500c9e7cf7dade64d354628`
+  (pending-barrier edit rejection and unresolved-journal backup deletion guard)
+  does not change the rendered states in this screenshot set; it was verified
+  with the full test/build script after the captures.
 - Other unchanged-state screenshots were retained from the earlier branch
   revision `fe06786fa85c06b9ac22354767d4208a4e7d0be0`; the review-fix commit did
   not change those rendered states. Their revision is noted in the matrix.
@@ -30,12 +35,13 @@
 ## Build, test and device checks
 
 - `git branch --show-current` → `feat/22-operational-state`
-- `git rev-parse HEAD` → `bd2e86b352ea5c19765b40a56b1f63f64fb865a1`
+- `git rev-parse HEAD` at screenshot capture → `bd2e86b352ea5c19765b40a56b1f63f64fb865a1`
+- Final verification commit → `ee72a19a70a86cddc500c9e7cf7dade64d354628`
 - `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'` →
   **9 tests passed**
-- `./scripts/verify.sh` (clean test + debug/release build) → **BUILD SUCCESSFUL**,
-  **134 debug JVM tests passed**, **134 release JVM tests passed**, debug and
-  release APKs assembled
+- `./scripts/verify.sh` (clean test + debug/release build, final P2 commit) →
+  **BUILD SUCCESSFUL**, **136 debug JVM tests passed**, **136 release JVM tests
+  passed**, debug and release APKs assembled
 - `adb -s 192.168.1.16:38003 install -r app/build/outputs/apk/debug/app-debug.apk`
   → **Success**
 - Device build/API check: `Redmi_Note_9S`, Android 12 / API 31
