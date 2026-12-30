@@ -74,7 +74,7 @@ access.
 
 ## Store listing assets to prepare
 
-- [ ] App icon: 512×512 PNG, 32-bit, no alpha/transparency required by Play.
+- [x] App icon prepared: [512×512 RGBA PNG](docs/branding/ham-config-icon.png), full-square sRGB artwork; upload and store preview still require Play Console review.
 - [ ] Feature graphic: 1024×500 PNG/JPEG, no transparent background.
 - [ ] Phone screenshots: at least 2; capture Radio, Editor, Repeater helper,
       Backups, and About tabs. Use portrait 16:9 or 9:16, minimum 320 px,
