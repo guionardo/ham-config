@@ -52,6 +52,10 @@ import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioSettingField
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.DiagnosticUiState
+import org.hamconfig.diagnostics.CableReadiness
+import org.hamconfig.diagnostics.DraftDecision
+import org.hamconfig.diagnostics.OperationalRules
+import org.hamconfig.diagnostics.RecoveryAction
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.StoredBackup
 import org.hamconfig.usb.UsbDeviceSummary
@@ -67,6 +71,16 @@ fun DiagnosticScreen(
     onLoopbackTest: () -> Unit,
     onReadRadio: () -> Unit,
     onWriteBackup: () -> Unit,
+    onConfirmWrite: (Long) -> Unit,
+    onCancelWriteConfirmation: () -> Unit,
+    onResolveDraftDecision: (DraftDecision) -> Unit,
+    onRetryDraftPersistence: () -> Unit,
+    onDiscardUnresolvedDraftJournal: () -> Unit,
+    onRequestRecoveryWrite: () -> Unit,
+    onRequestRecoveryAcknowledgment: () -> Unit,
+    onConfirmRecoveryWrite: (Long) -> Unit,
+    onConfirmRecoveryAcknowledgment: (Long) -> Unit,
+    onCancelRecoveryConfirmation: () -> Unit,
     onImportCsv: () -> Unit,
     onExportCsv: () -> Unit,
     onApplyConfiguration: () -> Unit,
@@ -86,7 +100,6 @@ fun DiagnosticScreen(
     val backupsScrollState = rememberScrollState()
     val diagnosticsScrollState = rememberScrollState()
     val aboutScrollState = rememberScrollState()
-    var showWriteConfirmation by rememberSaveable { mutableStateOf(false) }
     var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
     var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
     var editingChannel by remember { mutableStateOf<RadioChannel?>(null) }
@@ -94,15 +107,25 @@ fun DiagnosticScreen(
     val selected = state.selectedDevice
     val writeEnabled = !state.busy &&
         !state.configDirty &&
+        !state.recoveryRequired &&
         selected != null &&
         selected.hasPermission &&
         selected.driverName != null &&
-        state.lastBackup != null
+        selected.portCount > 0 &&
+        state.lastBackup != null &&
+        state.localImage.sourceModel == state.selectedRadioModel
 
     HamConfigScaffold(
         selectedTab = selectedTab,
         onSelectTab = { selectedTab = it },
-        globalStatus = { GlobalStatus(state) },
+        globalStatus = {
+            GlobalStatus(
+                state = state,
+                showNotice = selectedTab != AppTab.ABOUT,
+                onRetryDraftPersistence = onRetryDraftPersistence,
+                onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
+            )
+        },
     ) { modifier ->
         when (selectedTab) {
             AppTab.RADIO -> RadioTabContent(
@@ -110,11 +133,16 @@ fun DiagnosticScreen(
                 selected = selected,
                 busy = state.busy,
                 writeEnabled = writeEnabled,
+                recoveryRequired = state.recoveryRequired,
+                onRetryDraftPersistence = onRetryDraftPersistence,
+                onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
+                onRequestRecoveryWrite = onRequestRecoveryWrite,
+                onRequestRecoveryAcknowledgment = onRequestRecoveryAcknowledgment,
                 onRefresh = onRefresh,
                 onRequestPermission = onRequestPermission,
                 onSelectRadioModel = onSelectRadioModel,
                 onReadRadio = onReadRadio,
-                onWriteBackup = { showWriteConfirmation = true },
+                onWriteBackup = onWriteBackup,
                 onOpenDiagnostics = { selectedTab = AppTab.DIAGNOSTICS },
                 onOpenEditor = { selectedTab = AppTab.EDITOR },
                 onRefreshGridLocator = onRefreshGridLocator,
@@ -123,6 +151,8 @@ fun DiagnosticScreen(
             )
             AppTab.EDITOR -> EditorTabContent(
                 state = state,
+                onRetryDraftPersistence = onRetryDraftPersistence,
+                onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
                 onImportCsv = onImportCsv,
                 onExportCsv = onExportCsv,
                 onApplyConfiguration = onApplyConfiguration,
@@ -141,6 +171,8 @@ fun DiagnosticScreen(
             )
             AppTab.SETTINGS -> SettingsTabContent(
                 state = state,
+                onRetryDraftPersistence = onRetryDraftPersistence,
+                onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
                 onImportCsv = onImportCsv,
                 onExportCsv = onExportCsv,
                 onApplyConfiguration = onApplyConfiguration,
@@ -245,45 +277,143 @@ fun DiagnosticScreen(
         }
     }
 
-    if (showWriteConfirmation) {
-        val backup = state.lastBackup
-        if (backup != null) {
-            AlertDialog(
-                onDismissRequest = {
-                    if (!state.busy) showWriteConfirmation = false
-                },
-                title = { Text(stringResource(R.string.write_confirm_title)) },
-                text = {
+    state.draftPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.busy) onResolveDraftDecision(DraftDecision.CANCEL)
+            },
+            title = { Text(stringResource(R.string.draft_prompt_title)) },
+            text = { Text(prompt.description) },
+            confirmButton = {
+                TextButton(
+                    onClick = { onResolveDraftDecision(DraftDecision.SAVE_DRAFT) },
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.action_save_draft))
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(
+                        onClick = { onResolveDraftDecision(DraftDecision.CANCEL) },
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(R.string.action_keep_draft))
+                    }
+                    TextButton(
+                        onClick = { onResolveDraftDecision(DraftDecision.DISCARD_AND_CONTINUE) },
+                        enabled = !state.busy,
+                    ) {
+                        Text(stringResource(R.string.action_discard_and_continue))
+                    }
+                }
+            },
+        )
+    }
+
+    state.writeConfirmation?.let { confirmation ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.busy) onCancelWriteConfirmation()
+            },
+            title = { Text(stringResource(R.string.write_confirm_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.write_confirm_message,
+                        confirmation.source.model.displayName,
+                        confirmation.source.firmwareLabel,
+                        confirmation.source.imageFileName,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onConfirmWrite(confirmation.id) },
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.action_confirm_write))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onCancelWriteConfirmation,
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    state.recoveryConfirmation?.let { confirmation ->
+        val isRecoveryWrite = confirmation.action == RecoveryAction.WRITE_KNOWN_GOOD
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.busy) onCancelRecoveryConfirmation()
+            },
+            title = {
+                Text(
+                    stringResource(
+                        if (isRecoveryWrite) {
+                            R.string.recovery_write_confirm_title
+                        } else {
+                            R.string.recovery_external_confirm_title
+                        },
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    if (isRecoveryWrite) {
+                        stringResource(
+                            R.string.recovery_write_confirm_message,
+                            confirmation.source.model.displayName,
+                            confirmation.source.firmwareLabel,
+                            confirmation.source.imageFileName,
+                            confirmation.source.sha256,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.recovery_external_confirm_message,
+                            confirmation.source.model.displayName,
+                            confirmation.source.firmwareLabel,
+                            confirmation.source.sha256,
+                        )
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (isRecoveryWrite) {
+                            onConfirmRecoveryWrite(confirmation.id)
+                        } else {
+                            onConfirmRecoveryAcknowledgment(confirmation.id)
+                        }
+                    },
+                    enabled = !state.busy,
+                ) {
                     Text(
                         stringResource(
-                            R.string.write_confirm_message,
-                            backup.modelName,
-                            backup.firmwareLabel,
-                            backup.imageFileName,
+                            if (isRecoveryWrite) {
+                                R.string.action_confirm_recovery_write
+                            } else {
+                                R.string.action_confirm_recovery_external
+                            },
                         ),
                     )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showWriteConfirmation = false
-                            onWriteBackup()
-                        },
-                        enabled = !state.busy,
-                    ) {
-                        Text(stringResource(R.string.action_confirm_write))
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = { showWriteConfirmation = false },
-                        enabled = !state.busy,
-                    ) {
-                        Text(stringResource(R.string.action_cancel))
-                    }
-                },
-            )
-        }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onCancelRecoveryConfirmation,
+                    enabled = !state.busy,
+                ) {
+                    Text(stringResource(R.string.action_cancel_recovery))
+                }
+            },
+        )
     }
 }
 
@@ -293,6 +423,11 @@ private fun RadioTabContent(
     selected: UsbDeviceSummary?,
     busy: Boolean,
     writeEnabled: Boolean,
+    recoveryRequired: Boolean,
+    onRetryDraftPersistence: () -> Unit,
+    onDiscardUnresolvedDraftJournal: () -> Unit,
+    onRequestRecoveryWrite: () -> Unit,
+    onRequestRecoveryAcknowledgment: () -> Unit,
     onRefresh: () -> Unit,
     onRequestPermission: (Int) -> Unit,
     onSelectRadioModel: (RadioModel) -> Unit,
@@ -340,23 +475,131 @@ private fun RadioTabContent(
         } else {
             RadioConnectionCard(
                 device = selected,
+                readiness = state.cableReadiness,
                 busy = busy,
                 onRequestPermission = { onRequestPermission(selected.deviceId) },
                 onOpenDiagnostics = onOpenDiagnostics,
             )
         }
 
-        GridLocatorCard(
-            gridLocator = state.gridLocator,
-            locating = state.locating,
-            permissionGranted = state.locationPermissionGranted,
-            onRefresh = onRefreshGridLocator,
-        )
+        state.recovery?.let { recovery ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.recovery_required_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Text(
+                        text = stringResource(R.string.recovery_required_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    val source = recovery.source
+                    Text(
+                        text = when {
+                            source == null -> stringResource(R.string.recovery_source_unknown)
+                            recovery.sourceAvailable -> stringResource(
+                                R.string.recovery_source_available,
+                                source.model.displayName,
+                                source.firmwareLabel,
+                                source.imageFileName,
+                            )
+                            else -> stringResource(
+                                R.string.recovery_source_unavailable,
+                                source.imageFileName,
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Button(
+                        onClick = onRequestRecoveryWrite,
+                        enabled = !busy &&
+                            !state.configDirty &&
+                            recovery.markerValid &&
+                            recovery.sourceAvailable,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.action_recovery_write))
+                    }
+                    OutlinedButton(
+                        onClick = onRequestRecoveryAcknowledgment,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.action_recovery_external))
+                    }
+                }
+            }
+        }
+
+        if (state.draftRecoveryIssue != null || state.draftPersistenceError != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.draftRecoveryIssue?.let { issue ->
+                        Text(
+                            text = stringResource(R.string.draft_journal_issue_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            text = issue.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        OutlinedButton(
+                            onClick = onDiscardUnresolvedDraftJournal,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.action_discard_unresolved_journal))
+                        }
+                    }
+                    state.draftPersistenceError?.let { message ->
+                        Text(
+                            text = stringResource(R.string.draft_safety_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        OutlinedButton(
+                            onClick = onRetryDraftPersistence,
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.action_retry_draft_save))
+                        }
+                    }
+                }
+            }
+        }
 
         val transportEnabled = !busy &&
             selected != null &&
             selected.hasPermission &&
-            selected.driverName != null
+            selected.driverName != null &&
+            selected.portCount > 0
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -419,11 +662,19 @@ private fun RadioTabContent(
                 backup = backup,
                 writeEnabled = writeEnabled,
                 dirty = state.configDirty,
+                recoveredDraft = state.localImage.recoveredDraft,
                 canEdit = state.configuration != null && !busy,
                 onWriteBackup = onWriteBackup,
                 onOpenEditor = onOpenEditor,
             )
         }
+
+        GridLocatorCard(
+            gridLocator = state.gridLocator,
+            locating = state.locating,
+            permissionGranted = state.locationPermissionGranted,
+            onRefresh = onRefreshGridLocator,
+        )
     }
 }
 
@@ -491,6 +742,7 @@ private fun GridLocatorCard(
 @Composable
 private fun RadioConnectionCard(
     device: UsbDeviceSummary,
+    readiness: CableReadiness,
     busy: Boolean,
     onRequestPermission: () -> Unit,
     onOpenDiagnostics: () -> Unit,
@@ -528,8 +780,17 @@ private fun RadioConnectionCard(
                     Text(stringResource(R.string.action_grant_permission))
                 }
             }
+            val readinessText = when (readiness) {
+                CableReadiness.READY -> stringResource(R.string.radio_connection_ready)
+                CableReadiness.PERMISSION_REQUIRED -> stringResource(R.string.radio_connection_permission_required)
+                CableReadiness.PERMISSION_PENDING -> stringResource(R.string.radio_connection_permission_pending)
+                CableReadiness.PERMISSION_DENIED -> stringResource(R.string.radio_connection_permission_denied)
+                CableReadiness.UNSUPPORTED_DEVICE -> stringResource(R.string.radio_connection_unsupported_driver)
+                CableReadiness.NO_PORT -> stringResource(R.string.radio_connection_no_port)
+                CableReadiness.DISCONNECTED -> stringResource(R.string.select_device_hint)
+            }
             Text(
-                text = stringResource(R.string.radio_connection_ready),
+                text = readinessText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -549,6 +810,7 @@ private fun CurrentBackupCard(
     backup: BackupSummary,
     writeEnabled: Boolean,
     dirty: Boolean,
+    recoveredDraft: Boolean,
     canEdit: Boolean,
     onWriteBackup: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -576,6 +838,13 @@ private fun CurrentBackupCard(
                 label = stringResource(R.string.info_image_file),
                 value = backup.imageFileName,
             )
+            if (recoveredDraft) {
+                Text(
+                    text = stringResource(R.string.write_recovered_draft_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             if (dirty) {
                 Text(
                     text = stringResource(R.string.write_dirty_disabled),
@@ -617,6 +886,8 @@ private fun CurrentBackupCard(
 @Composable
 private fun EditorTabContent(
     state: DiagnosticUiState,
+    onRetryDraftPersistence: () -> Unit,
+    onDiscardUnresolvedDraftJournal: () -> Unit,
     onImportCsv: () -> Unit,
     onExportCsv: () -> Unit,
     onApplyConfiguration: () -> Unit,
@@ -652,6 +923,11 @@ private fun EditorTabContent(
                 configuration = configuration,
                 dirty = state.configDirty,
                 busy = state.busy,
+                recoveredDraft = state.localImage.recoveredDraft,
+                draftPersistenceError = state.draftPersistenceError,
+                draftJournalIssue = state.draftRecoveryIssue,
+                onRetryDraftSave = onRetryDraftPersistence,
+                onDiscardUnresolvedJournal = onDiscardUnresolvedDraftJournal,
                 onImportCsv = onImportCsv,
                 onExportCsv = onExportCsv,
                 onApply = onApplyConfiguration,
@@ -736,6 +1012,8 @@ private fun EmptyConfiguration(
 @Composable
 private fun SettingsTabContent(
     state: DiagnosticUiState,
+    onRetryDraftPersistence: () -> Unit,
+    onDiscardUnresolvedDraftJournal: () -> Unit,
     onImportCsv: () -> Unit,
     onExportCsv: () -> Unit,
     onApplyConfiguration: () -> Unit,
@@ -762,6 +1040,11 @@ private fun SettingsTabContent(
             configuration = configuration,
             dirty = state.configDirty,
             busy = state.busy,
+            recoveredDraft = state.localImage.recoveredDraft,
+            draftPersistenceError = state.draftPersistenceError,
+            draftJournalIssue = state.draftRecoveryIssue,
+            onRetryDraftSave = onRetryDraftPersistence,
+            onDiscardUnresolvedJournal = onDiscardUnresolvedDraftJournal,
             onImportCsv = onImportCsv,
             onExportCsv = onExportCsv,
             onApply = onApplyConfiguration,
@@ -881,13 +1164,56 @@ private fun DiagnosticsTabContent(
 }
 
 @Composable
-private fun GlobalStatus(state: DiagnosticUiState) {
-    if (state.busy) {
-        val progress = state.progress
-        if (progress != null && progress.totalBlocks > 0) {
+private fun GlobalStatus(
+    state: DiagnosticUiState,
+    showNotice: Boolean,
+    onRetryDraftPersistence: () -> Unit,
+    onDiscardUnresolvedDraftJournal: () -> Unit,
+) {
+    if (state.simulated) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = RoundedCornerShape(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.simulation_banner),
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
+    if (state.recovery != null) {
+        PersistentWarningBanner(
+            title = stringResource(R.string.recovery_global_title),
+            message = stringResource(R.string.recovery_global_message),
+        )
+    }
+    state.draftRecoveryIssue?.let { issue ->
+        PersistentWarningBanner(
+            title = stringResource(R.string.draft_journal_issue_title),
+            message = issue.message,
+            actionLabel = stringResource(R.string.action_discard_unresolved_journal),
+            onAction = onDiscardUnresolvedDraftJournal,
+        )
+    }
+    state.draftPersistenceError?.let { message ->
+        PersistentWarningBanner(
+            title = stringResource(R.string.draft_safety_title),
+            message = message,
+            actionLabel = stringResource(R.string.action_retry_draft_save),
+            onAction = onRetryDraftPersistence,
+        )
+    }
+    if (state.operation.isBusy) {
+        val operation = state.operation
+        if (operation.totalBlocks > 0 && operation.phase == org.hamconfig.diagnostics.OperationPhase.WRITING) {
             LinearProgressIndicator(
                 progress = {
-                    (progress.completedBlocks.toFloat() / progress.totalBlocks)
+                    (operation.completedBlocks.toFloat() / operation.totalBlocks)
                         .coerceIn(0f, 1f)
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -896,12 +1222,51 @@ private fun GlobalStatus(state: DiagnosticUiState) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
-    state.statusMessage?.let { message ->
+    OperationalRules.displayStatus(state.operation, state.notice, showNotice)?.let { status ->
         StatusBanner(
-            message = message,
-            isError = state.statusIsError,
+            message = status.message,
+            isError = status.error,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
+    }
+}
+
+@Composable
+private fun PersistentWarningBanner(
+    title: String,
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction) {
+                    Text(
+                        text = actionLabel,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
+            }
+        }
     }
 }
 

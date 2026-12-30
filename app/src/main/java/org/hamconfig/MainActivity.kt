@@ -13,6 +13,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.hamconfig.diagnostics.DiagnosticsViewModel
+import org.hamconfig.diagnostics.DraftDecision
 import org.hamconfig.ui.DiagnosticScreen
 import org.hamconfig.ui.theme.HamConfigTheme
 import org.hamconfig.usb.usbDeviceExtra
@@ -51,7 +52,17 @@ class MainActivity : ComponentActivity() {
                     onCheckTransport = viewModel::checkTransport,
                     onLoopbackTest = viewModel::runLoopbackTest,
                     onReadRadio = viewModel::readRadioAndSaveBackup,
-                    onWriteBackup = viewModel::writeLastBackup,
+                    onWriteBackup = viewModel::requestWriteConfirmation,
+                    onConfirmWrite = viewModel::confirmWrite,
+                    onCancelWriteConfirmation = viewModel::cancelWriteConfirmation,
+                    onResolveDraftDecision = viewModel::resolveDraftDecision,
+                    onRetryDraftPersistence = viewModel::retryDraftPersistence,
+                    onDiscardUnresolvedDraftJournal = viewModel::discardUnresolvedDraftJournal,
+                    onRequestRecoveryWrite = viewModel::requestRecoveryWriteConfirmation,
+                    onRequestRecoveryAcknowledgment = viewModel::requestRecoveryAcknowledgment,
+                    onConfirmRecoveryWrite = viewModel::confirmRecoveryWrite,
+                    onConfirmRecoveryAcknowledgment = viewModel::confirmRecoveryAcknowledgment,
+                    onCancelRecoveryConfirmation = viewModel::cancelRecoveryConfirmation,
                     onImportCsv = {
                         importCsvLauncher.launch(
                             arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"),

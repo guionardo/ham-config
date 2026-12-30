@@ -357,11 +357,11 @@ class Rt85DriverTest {
         return stream.use { it.readBytes() }
     }
 
-    private data class BlockRequest(val address: Int, val length: Int)
+    internal data class BlockRequest(val address: Int, val length: Int)
 
-    private data class WriteBlock(val address: Int, val data: ByteArray)
+    internal data class WriteBlock(val address: Int, val data: ByteArray)
 
-    private class FakeRt85Transport(
+    internal class FakeRt85Transport(
         initialImage: ByteArray,
         private val handshake: ByteArray = handshakeResponse(),
         private val respondToIdent: Boolean = true,
@@ -561,7 +561,7 @@ class Rt85DriverTest {
     }
 }
 
-private fun handshakeResponse(tag: String = "UV88", seed: Int = 0): ByteArray {
+internal fun handshakeResponse(tag: String = "UV88", seed: Int = 0): ByteArray {
     val raw = ByteArray(Rt85Protocol.HANDSHAKE_SIZE) { index ->
         ((index * 7 + seed) and 0xFF).toByte()
     }
