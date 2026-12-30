@@ -31,10 +31,10 @@
 
 ### Safety and Usability
 
-- [x] **SAFE-01**: App warns that writing can overwrite the radio and requires explicit confirmation. (UV-5R write confirmation validated on physical hardware.)
-- [x] **SAFE-02**: App shows progress and does not claim success until the write completes and can be verified. (UV-5R progress and read-back verification validated on physical hardware.)
-- [ ] **SAFE-03**: App supports offline use after installation.
-- [ ] **SAFE-04**: App documents supported cables, connection steps, and known firmware limitations.
+- [x] **SAFE-01**: App warns that writing can overwrite the radio and requires explicit confirmation. (UV-5R/UV-5RA/UV-S9 and RT-85 write confirmation validated on physical hardware.)
+- [x] **SAFE-02**: App shows progress and does not claim success until the write completes and can be verified. (UV-5R/UV-5RA/UV-S9 and RT-85 progress and read-back verification validated on physical hardware.)
+- [x] **SAFE-03**: App supports offline use after installation. (No INTERNET/network permission; manifest guarded by `OfflineManifestTest`; all runtime dependencies bundled; release checklist includes airplane-mode verification.)
+- [x] **SAFE-04**: App documents supported cables, connection steps, and known firmware limitations. (`README.md`, `SUPPORTED_HARDWARE.md`, `RELEASE.md`, and hardware test issues #8/#9/#12/#13.)
 
 ## v2 Requirements
 
@@ -57,9 +57,9 @@
 | USB-01–04 | Phase 1 | Complete for CH340; other chipsets tracked in #7 |
 | RADIO-01–04 | Phases 2–3 | Complete for UV-5R/UV-5RA/UV-S9 and RT-85 |
 | CONFIG-01–07 | Phase 4 | Complete: editor, validation, CHIRP CSV, backup retention, and saved-backup loading for UV-5R/UV-5RA/UV-S9 and RT-85 |
-| SAFE-01–04 | Phase 5 | SAFE-01/02 hardware-validated for UV-5R; offline/release documentation pending |
+| SAFE-01–04 | Phase 5 | Complete for v0.1.0: confirmed verified writes, offline app, supported-hardware docs, release checklist, tests, and notices |
 
-**Coverage:** 19 v1 requirements; all mapped to phases.
+**Coverage:** 19 v1 requirements; 18 complete, with USB-03 remaining open for unvalidated cable chipsets in #7.
 
 ---
 *Requirements defined: 2026-12-29*

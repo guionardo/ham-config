@@ -125,10 +125,16 @@ port and must also remain connected to a computer.
 Command-line checks:
 
 ```sh
-./gradlew assembleDebug
 ./gradlew test
+./gradlew assembleDebug
+./gradlew assembleRelease
 ./gradlew installDebug
+./scripts/verify.sh   # clean test + debug/release build
 ```
+
+See [`RELEASE.md`](RELEASE.md) for the release/offline verification checklist
+and [`SUPPORTED_HARDWARE.md`](SUPPORTED_HARDWARE.md) for supported cables,
+radio firmware scope, connection steps, and limitations.
 
 If you have both wired and wireless ADB transports to the same phone, select
 one with `ANDROID_SERIAL` or `adb -s`.

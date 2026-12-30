@@ -5,7 +5,7 @@
 See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 **Core value:** A radio operator can safely back up, inspect, edit, and restore a radio without needing a desktop computer.
-**Current focus:** Phase 5 — Safe write workflow and release
+**Current focus:** v0.1.0 release ready — remaining hardware matrix and classification follow-ups
 
 ## Current Position
 
@@ -57,20 +57,27 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   preservation, new-image backup on apply, saved-backup listing/loading for
   restore, and CHIRP-compatible CSV import/export (modern/legacy/minimal,
   quoted fields, comments, and value validation).
+- Phase 5 release work complete for v0.1.0: explicit confirmation and
+  verification flows, offline app with no network permission (manifest test),
+  supported cables/connection/firmware limitations documentation, release
+  verification checklist, licensing notices (GPL-3.0 plus third-party MIT/
+  Apache/EPL notices), synthetic fixtures, and repeatable debug/release builds
+  verified with Gradle `assembleRelease`.
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
   and dropped-byte downloads, HN5RV011 firmware, UV-5R writes with verification,
   original-firmware write ranges, unsupported firmware rejection, mismatches,
   timeouts, RT-85 framing/checksum/protocol tags, RT-85 write ranges, read-back
   retries and volatile-bit tolerance, channel/settings round trips, unknown
   byte preservation, CSV parsing/formatting/validation, backup storage/loading,
-  and serial buffering (79 tests).
+  offline manifest permissions, and serial buffering (80 tests).
 
 ## Next Actions
 
-1. Finish Phase 5 release work: offline/SAFE-03/04 documentation, licensing
-   notices, repeatable debug/release build documentation, and release checklist.
-2. Track remaining USB cable-chipset validation in issue #7.
-3. Refine firmware base-type classification around #10.
+1. Validate additional USB cable chipsets (FTDI/CP210x/PL2303/CDC) as hardware
+   becomes available; track in issue #7.
+2. Refine UV-5R/UV-82X3 firmware base-type classification in issue #10.
+3. Sign and publish v0.1.0 release artifacts using a local/CI secret keystore;
+   never commit signing material.
 
 ## Open Follow-ups
 
@@ -84,11 +91,12 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   offset `0x1140` after writes; verification tolerates only that observed bit.
 - Baofeng UV-S9 reports `HN5RV011`/`N5RV` and is stored under the UV-5R-family
   selection; its image is compatible with the validated UV-5R layout.
-- Phase 5 still covers release documentation, licensing, offline checklist,
-  SAFE-03/SAFE-04 verification, and broader workflow polish.
 - Editor changes are validated and round-tripped in JVM tests; physical radio
   read/write validation covers the underlying image write paths, while a full
   edit-then-write hardware test remains optional follow-up.
+- USB-03 remains open for FTDI/CP210x/PL2303/CDC physical validation in #7.
+- Release APK is unsigned by default; signing material must remain outside the
+  repository.
 
 ## Key Risks
 
@@ -101,4 +109,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-30 after Phase 4 configuration editor and CSV implementation*
+*Last updated: 2026-12-30 after Phase 5 release preparation for v0.1.0*

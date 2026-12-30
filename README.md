@@ -62,16 +62,31 @@ legacy/minimal files, quoted fields, comments, and validation of imported
 values. UV-5R-family and RT-85 images are covered by deterministic round-trip
 tests.
 
+Phase 5 release support is complete: write confirmation, progress reporting,
+and read-back verification are integrated, the app has no network permission
+and works offline after installation, and the repository includes supported
+hardware/limitations documentation, a release verification checklist,
+synthetic protocol fixtures, licensing notices, and repeatable debug/release
+builds.
+
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device
 testing, and the small amount of Kotlin/Compose vocabulary needed for this
 project.
 
 ```sh
-./gradlew assembleDebug                     # build the debug APK
 ./gradlew test                              # run JVM unit tests
+./gradlew assembleDebug                     # build the debug APK
+./gradlew assembleRelease                   # build the unsigned release APK
 ./gradlew installDebug                      # install on a connected device
+./scripts/verify.sh                         # clean test + debug/release build
 ```
+
+See [`SUPPORTED_HARDWARE.md`](SUPPORTED_HARDWARE.md) for cables, radio models,
+firmware limits, and connection steps, [`RELEASE.md`](RELEASE.md) for release
+verification, [`CHANGELOG.md`](CHANGELOG.md) for 0.1.0 notes, and
+[`NOTICE.md`](NOTICE.md) for licensing. Ham Config is licensed under GNU GPL
+v3.0; see [`LICENSE`](LICENSE).
 
 ## Safety
 

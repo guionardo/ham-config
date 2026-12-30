@@ -20,7 +20,7 @@ needing a desktop computer.
 
 ### Active
 
-- [ ] Detect and authorize a supported USB programming cable.
+- [x] Detect and authorize a supported USB programming cable.
 - [x] Identify UV-5R/UV-S9 and RT-85 radios and read their complete configuration.
 - [x] Display and edit channel and radio settings.
 - [x] Write a validated configuration back to the radio with clear safety steps.
