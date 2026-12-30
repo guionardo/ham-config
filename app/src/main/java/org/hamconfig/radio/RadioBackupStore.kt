@@ -25,6 +25,33 @@ data class StoredBackup(
 )
 
 /**
+ * Complete binding for a known-good persisted backup. Used to revalidate the
+ * authoritative source on disk before writing and while a recovery barrier is
+ * active, rather than trusting an in-memory image or filename alone.
+ */
+data class BackupSourceBinding(
+    val model: RadioModel,
+    val firmwareLabel: String,
+    val baseType: String,
+    val size: Int,
+    val sha256: String,
+    val imageFileName: String,
+    val metadataFileName: String,
+    val directoryPath: String,
+)
+
+fun StoredBackup.toSourceBinding(): BackupSourceBinding = BackupSourceBinding(
+    model = model,
+    firmwareLabel = identity.firmwareLabel,
+    baseType = identity.baseType,
+    size = size,
+    sha256 = sha256,
+    imageFileName = imageFile.name,
+    metadataFileName = metadataFile.name,
+    directoryPath = imageFile.parentFile?.absolutePath.orEmpty(),
+)
+
+/**
  * Saves complete radio images and a small plain-text metadata sidecar in a
  * local directory. Files are written to a temporary name, size-checked, then
  * atomically moved into place so an interrupted write cannot look complete.
@@ -95,6 +122,51 @@ class RadioBackupStore(
             runCatching { parseStoredBackup(metadataFile) }.getOrNull()
         }.filter { it.imageFile.isFile }
             .sortedByDescending { it.imageFile.lastModified() }
+    }
+
+    fun verifySavedBackup(
+        imageFileName: String,
+        expectedSha256: String,
+        expectedModel: RadioModel? = null,
+        expectedSize: Int? = null,
+    ): StoredBackup? {
+        val entry = listSavedBackups().firstOrNull { it.imageFile.name == imageFileName } ?: return null
+        val canonicalDirectory = directory.canonicalFile
+        if (entry.imageFile.canonicalFile.parentFile != canonicalDirectory ||
+            entry.metadataFile.canonicalFile.parentFile != canonicalDirectory
+        ) {
+            return null
+        }
+        if (entry.sha256 != expectedSha256) return null
+        if (expectedModel != null && entry.identity.model != expectedModel) return null
+        if (expectedSize != null && entry.size != expectedSize) return null
+        return runCatching { loadSavedBackup(entry); entry }.getOrNull()
+    }
+
+    fun verifySavedBackup(expected: BackupSourceBinding): StoredBackup? {
+        val canonicalDirectory = directory.canonicalFile
+        val expectedDirectory = runCatching { File(expected.directoryPath).canonicalFile }.getOrNull()
+            ?: return null
+        if (expectedDirectory != canonicalDirectory) return null
+        val entry = listSavedBackups().firstOrNull { candidate ->
+            candidate.imageFile.name == expected.imageFileName &&
+                candidate.metadataFile.name == expected.metadataFileName
+        } ?: return null
+        if (entry.imageFile.canonicalFile.parentFile != canonicalDirectory ||
+            entry.metadataFile.canonicalFile.parentFile != canonicalDirectory
+        ) {
+            return null
+        }
+        if (entry.model != expected.model ||
+            entry.identity.model != expected.model ||
+            entry.identity.firmwareLabel != expected.firmwareLabel ||
+            entry.identity.baseType != expected.baseType ||
+            entry.size != expected.size ||
+            entry.sha256 != expected.sha256
+        ) {
+            return null
+        }
+        return runCatching { loadSavedBackup(entry); entry }.getOrNull()
     }
 
     fun deleteSavedBackup(backup: StoredBackup) {
