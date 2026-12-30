@@ -1,4 +1,4 @@
-name: Release APK
+name: Release APK and Play Bundle
 
 on:
   push:
@@ -49,11 +49,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Run tests and build release APK
-        run: ./gradlew --no-daemon test assembleRelease -PversionName="$VERSION" -PversionCode="$VERSION_CODE"
-
-      - name: Sign or package installable APK
-        id: package
+      - name: Prepare release signing
+        id: signing
         shell: bash
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -62,62 +59,114 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [[ -n "${RELEASE_KEYSTORE_BASE64:-}" &&
+                -n "${RELEASE_KEYSTORE_PASSWORD:-}" &&
+                -n "${RELEASE_KEY_ALIAS:-}" &&
+                -n "${RELEASE_KEY_PASSWORD:-}" ]]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+            echo "HAS_SIGNING=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets detected."
+          else
+            echo "HAS_SIGNING=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets are not configured; publishing a debug-signed installable APK."
+          fi
+
+      - name: Run tests and build release artifacts
+        shell: bash
+        env:
+          HAS_SIGNING: ${{ steps.signing.outputs.HAS_SIGNING }}
+          RELEASE_KEYSTORE_FILE: ${{ runner.temp }}/upload-keystore.jks
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_SIGNING" == "true" ]]; then
+            ./gradlew --no-daemon test assembleRelease bundleRelease \
+              -PversionName="$VERSION" -PversionCode="$VERSION_CODE"
+          else
+            ./gradlew --no-daemon test assembleRelease \
+              -PversionName="$VERSION" -PversionCode="$VERSION_CODE"
+          fi
+
+      - name: Package signed APK and AAB
+        id: package
+        shell: bash
+        env:
+          HAS_SIGNING: ${{ steps.signing.outputs.HAS_SIGNING }}
+        run: |
+          set -euo pipefail
           mkdir -p dist
-          if [[ -n "${RELEASE_KEYSTORE_BASE64:-}" ]]; then
-            echo "Signing release APK with configured release keystore."
-            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          if [[ "$HAS_SIGNING" == "true" ]]; then
             APK="dist/ham-config-${GITHUB_REF_NAME}.apk"
-            "$APKSIGNER" sign \
-              --ks "$RUNNER_TEMP/release.keystore" \
-              --ks-pass "pass:${RELEASE_KEYSTORE_PASSWORD}" \
-              --ks-key-alias "${RELEASE_KEY_ALIAS}" \
-              --key-pass "pass:${RELEASE_KEY_PASSWORD}" \
-              --out "$APK" \
-              app/build/outputs/apk/release/app-release-unsigned.apk
+            AAB="dist/ham-config-${GITHUB_REF_NAME}.aab"
+            cp app/build/outputs/apk/release/app-release.apk "$APK"
+            cp app/build/outputs/bundle/release/app-release.aab "$AAB"
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
             "$APKSIGNER" verify --verbose "$APK"
-            rm -f "$RUNNER_TEMP/release.keystore"
+            jarsigner -verify "$AAB" >/dev/null
+            rm -f "$RUNNER_TEMP/upload-keystore.jks"
             echo "APK_NAME=$APK" >> "$GITHUB_OUTPUT"
+            echo "AAB_NAME=$AAB" >> "$GITHUB_OUTPUT"
             echo "SIGNED=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Release signing secrets are not configured; publishing a debug-signed installable APK."
-            ./gradlew --no-daemon assembleDebug -PversionName="$VERSION" -PversionCode="$VERSION_CODE"
+            ./gradlew --no-daemon assembleDebug \
+              -PversionName="$VERSION" -PversionCode="$VERSION_CODE"
             APK="dist/ham-config-${GITHUB_REF_NAME}-debug.apk"
             cp app/build/outputs/apk/debug/app-debug.apk "$APK"
             echo "APK_NAME=$APK" >> "$GITHUB_OUTPUT"
+            echo "AAB_NAME=" >> "$GITHUB_OUTPUT"
             echo "SIGNED=false" >> "$GITHUB_OUTPUT"
           fi
-          sha256sum dist/*.apk > dist/SHA256SUMS.txt
-          cat dist/SHA256SUMS.txt
+          (
+            cd dist
+            files=()
+            for file in *.apk *.aab; do
+              [[ -f "$file" ]] && files+=("$file")
+            done
+            sha256sum "${files[@]}" > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
 
       - name: Attest release APK provenance
+        if: steps.package.outputs.APK_NAME != ''
         uses: actions/attest@v4
         with:
           subject-path: ${{ steps.package.outputs.APK_NAME }}
+
+      - name: Attest Play bundle provenance
+        if: steps.package.outputs.AAB_NAME != ''
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.package.outputs.AAB_NAME }}
 
       - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           APK_NAME: ${{ steps.package.outputs.APK_NAME }}
+          AAB_NAME: ${{ steps.package.outputs.AAB_NAME }}
           SIGNED: ${{ steps.package.outputs.SIGNED }}
         run: |
           set -euo pipefail
           if [[ "$SIGNED" == "true" ]]; then
-            SIGN_NOTE="This APK is signed with the repository release keystore."
+            SIGN_NOTE="This release includes a signed APK and a signed Android App Bundle (${AAB_NAME}) for Google Play upload."
           else
-            SIGN_NOTE="This release was built without release-signing secrets and is debug-signed for direct installation. Configure RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD repository secrets for production-signed releases."
+            SIGN_NOTE="This release was built without release-signing secrets and is debug-signed for direct installation. Configure RELEASE_KEYSTORE_BASE64, RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, and RELEASE_KEY_PASSWORD repository secrets for production-signed APK and Play AAB releases."
           fi
-          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
-          Ham Config ${GITHUB_REF_NAME}
-
-          ${SIGN_NOTE}
-
-          Install the APK from the release assets. SHA-256 checksums are in SHA256SUMS.txt.
-
-          Verify build provenance with GitHub CLI:
-          gh attestation verify ${APK_NAME} --repo ${{ github.repository }}
-          EOF
+          {
+            echo "Ham Config ${GITHUB_REF_NAME}"
+            echo
+            echo "${SIGN_NOTE}"
+            echo
+            echo "Install the APK from the release assets. SHA-256 checksums are in SHA256SUMS.txt."
+            echo
+            echo "Verify build provenance with GitHub CLI:"
+            echo "gh attestation verify ${APK_NAME} --repo ${{ github.repository }}"
+            if [[ -n "$AAB_NAME" ]]; then
+              echo "gh attestation verify ${AAB_NAME} --repo ${{ github.repository }}"
+            fi
+          } > "$RUNNER_TEMP/release-notes.md"
           cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber

@@ -88,8 +88,11 @@ project.
 
 See [`SUPPORTED_HARDWARE.md`](SUPPORTED_HARDWARE.md) for cables, radio models,
 firmware limits, and connection steps, [`RELEASE.md`](RELEASE.md) for release
-verification, [`CHANGELOG.md`](CHANGELOG.md) for 0.1.0 notes, and
-[`NOTICE.md`](NOTICE.md) for licensing. Ham Config is licensed under GNU GPL
+verification, [`PLAY_STORE_LISTING.md`](PLAY_STORE_LISTING.md) and
+[`PLAY_CONSOLE_CHECKLIST.md`](PLAY_CONSOLE_CHECKLIST.md) for Google Play
+submission, [`PRIVACY.md`](PRIVACY.md) for the privacy policy,
+[`CHANGELOG.md`](CHANGELOG.md) for 0.1.0 notes, and [`NOTICE.md`](NOTICE.md)
+for licensing. Ham Config is licensed under GNU GPL
 v3.0; see [`LICENSE`](LICENSE).
 
 ## Safety

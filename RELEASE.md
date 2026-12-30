@@ -37,6 +37,10 @@ Expected outputs:
 - `app/build/outputs/apk/debug/app-debug.apk` — installable debug APK.
 - `app/build/outputs/apk/release/app-release-unsigned.apk` — unsigned release
   APK for signing outside the repository.
+- With release signing environment variables configured:
+  `app/build/outputs/apk/release/app-release.apk` and
+  `app/build/outputs/bundle/release/app-release.aab` — signed APK and Android
+  App Bundle for Google Play upload.
 
 Record checksums for release evidence:
 
@@ -68,17 +72,23 @@ Releases are triggered by pushing a semantic version tag such as `v0.1.0`.
 and `versionCode`, runs the JVM tests, builds the APK, and publishes a GitHub
 Release with the installable APK and `SHA256SUMS.txt`.
 
-If these repository secrets are configured, the release APK is signed with the
-release keystore:
+If these repository secrets are configured, the release APK and Android App
+Bundle (`.aab`) are signed with the release/upload keystore:
 
 - `RELEASE_KEYSTORE_BASE64` — base64-encoded PKCS12/JKS keystore
 - `RELEASE_KEYSTORE_PASSWORD`
 - `RELEASE_KEY_ALIAS`
 - `RELEASE_KEY_PASSWORD`
 
-Without those secrets, the workflow still publishes an installable
-debug-signed APK named `ham-config-<tag>-debug.apk` and marks the release notes
-accordingly. Configure the secrets before publishing production-signed builds.
+The workflow maps these secrets to `RELEASE_KEYSTORE_FILE`,
+`RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`
+for Gradle, builds `bundleRelease` as well as `assembleRelease`, and publishes
+`ham-config-<tag>.aab` with the signed APK. Without those secrets, the workflow
+still publishes an installable debug-signed APK named
+`ham-config-<tag>-debug.apk` and marks the release notes accordingly. Configure
+the secrets before publishing production-signed builds or uploading to Play.
+See [`PLAY_CONSOLE_CHECKLIST.md`](PLAY_CONSOLE_CHECKLIST.md) for Play submission
+steps and [`PRIVACY.md`](PRIVACY.md) for the privacy policy.
 
 The workflow also creates a Sigstore-backed GitHub artifact attestation
 (`actions/attest@v4`) binding the APK digest to the repository, workflow, and
