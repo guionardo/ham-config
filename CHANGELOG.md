@@ -31,9 +31,12 @@ First open-source release.
 - Offline, configuration-only app with no network permission.
 - Added an About tab with author information for Guionardo Furlan (PU5AGE),
   Blumenau, Santa Catarina, Brazil.
-- GitHub Actions CI for pull requests and tag-triggered APK release workflow
-  with optional release-keystore signing, SHA-256 release checksums, and
-  Sigstore build-provenance attestations.
+- GitHub Actions CI for pull requests and tag-triggered release workflow with
+  optional release-keystore signing for APK and Android App Bundle (`.aab`),
+  SHA-256 release checksums, and Sigstore build-provenance attestations.
+- Google Play submission preparation: Gradle release signing from environment
+  secrets, signed `bundleRelease` workflow output, privacy policy, store
+  listing copy, and Play Console checklist.
 - Deterministic JVM tests, synthetic protocol fixtures, hardware validation
   reports, supported-hardware documentation, release checklist, and licensing
   notices.
