@@ -61,6 +61,41 @@ Do **not** commit keystores, signing passwords, or private keys. Keep release
 signing material in a local/CI secret store and sign a verified unsigned APK
 with `apksigner` or a local Gradle signing configuration.
 
+### GitHub release workflow
+
+Releases are triggered by pushing a semantic version tag such as `v0.1.0`.
+`.github/workflows/release.yml` validates the tag format, derives `versionName`
+and `versionCode`, runs the JVM tests, builds the APK, and publishes a GitHub
+Release with the installable APK and `SHA256SUMS.txt`.
+
+If these repository secrets are configured, the release APK is signed with the
+release keystore:
+
+- `RELEASE_KEYSTORE_BASE64` — base64-encoded PKCS12/JKS keystore
+- `RELEASE_KEYSTORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD`
+
+Without those secrets, the workflow still publishes an installable
+debug-signed APK named `ham-config-<tag>-debug.apk` and marks the release notes
+accordingly. Configure the secrets before publishing production-signed builds.
+
+Create and push a release tag from `main` after the PR checks pass:
+
+```sh
+git checkout main
+git pull --ff-only
+git tag -a v0.2.0 -m "Ham Config v0.2.0"
+git push origin v0.2.0
+```
+
+### Pull requests and main branch protection
+
+`main` is protected against direct commits. Development branches should be
+pushed and merged through pull requests; `.github/workflows/ci.yml` runs
+`./gradlew --no-daemon test assembleDebug` for pull requests. Do not force-push
+or delete `main`.
+
 ## Offline and permission verification
 
 - Confirm the merged app manifest requests no `android.permission.INTERNET`.

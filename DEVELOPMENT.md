@@ -86,6 +86,14 @@ The radio programming cable connects to the Android device through USB OTG. A
 second device or an OTG hub may be needed when the phone has only one USB-C
 port and must also remain connected to a computer.
 
+## Contributing changes
+
+`main` is protected. Create a feature/fix branch, push it, open a pull request,
+and merge through the pull request after the CI check (`Build and test`) passes.
+Direct commits and force-pushes to `main` are blocked. Release versions are
+published from semantic version tags (`vMAJOR.MINOR.PATCH`, starting with
+`v0.1.0`); see [`RELEASE.md`](RELEASE.md).
+
 ## First-run workflow
 
 1. Open the project in Android Studio and let Gradle finish syncing, or use the

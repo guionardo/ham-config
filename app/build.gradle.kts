@@ -4,6 +4,14 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val appVersionCode = providers.gradleProperty("versionCode")
+    .orElse("1")
+    .map { it.toInt() }
+    .get()
+val appVersionName = providers.gradleProperty("versionName")
+    .orElse("0.1.0")
+    .get()
+
 android {
     namespace = "org.hamconfig"
     compileSdk = 35
@@ -12,8 +20,8 @@ android {
         applicationId = "org.hamconfig"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     compileOptions {
