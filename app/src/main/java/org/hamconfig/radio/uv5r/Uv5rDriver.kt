@@ -423,18 +423,15 @@ class Uv5rDriver(
 
     private fun decodeIdentity(ident: ByteArray, firmware: ByteArray): RadioIdentity {
         val label = firmwareLabel(firmware)
-        val matchingBaseType = Uv5rProtocol.UV5R_BASE_TYPES.firstOrNull { marker ->
-            firmware.containsSubarray(marker)
-        }
+        val classification = Uv5rProtocol.classifyFirmware(firmware)
+        val matchingBaseType = classification.acceptedBaseType
         if (matchingBaseType == null) {
-            val other = Uv5rProtocol.OTHER_BASE_TYPES.firstOrNull { (marker, _) ->
-                firmware.containsSubarray(marker)
-            }?.second
             val reported = label.ifBlank { Hex.format(firmware) }
-            val detected = if (other != null) "Detected $other; " else ""
+            val detected = classification.rejectedModel?.let { "Detected $it; " }.orEmpty()
+            val detail = classification.detail?.let { " $it" }.orEmpty()
             throw RadioException(
                 "${detected}unsupported radio firmware ($reported). " +
-                    "Expected a Baofeng UV-5R.",
+                    "Expected a Baofeng UV-5R.$detail",
             )
         }
 
@@ -443,7 +440,7 @@ class Uv5rDriver(
             identHex = Hex.format(ident),
             firmwareLabel = label.ifBlank { Hex.format(firmware) },
             firmwareHex = Hex.format(firmware),
-            baseType = matchingBaseType.decodeToString(),
+            baseType = matchingBaseType,
             isOriginalFirmware = parseOriginalFirmware(firmware),
         )
     }

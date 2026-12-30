@@ -2,6 +2,7 @@ package org.hamconfig.radio.uv5r
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -58,6 +59,34 @@ class Uv5rProtocolTest {
         assertThrows(IllegalArgumentException::class.java) {
             Uv5rProtocol.parseIdentResponse(ByteArray(9))
         }
+    }
+
+    @Test
+    fun `classifies firmware markers with explicit HN5RV precedence`() {
+        fun firmware(text: String): ByteArray {
+            val bytes = ByteArray(14) { 0xFF.toByte() }
+            text.encodeToByteArray().copyInto(bytes)
+            return bytes
+        }
+
+        val validatedUv5r = Uv5rProtocol.classifyFirmware(firmware("HN5RV011"))
+        assertEquals("N5RV", validatedUv5r.acceptedBaseType)
+        assertEquals(null, validatedUv5r.rejectedModel)
+
+        val uv82x3 = Uv5rProtocol.classifyFirmware(firmware("HN5RV01"))
+        assertEquals(null, uv82x3.acceptedBaseType)
+        assertTrue(uv82x3.rejectedModel.orEmpty().contains("UV-82X3"))
+
+        val ambiguous = Uv5rProtocol.classifyFirmware(firmware("HN5RV012"))
+        assertEquals(null, ambiguous.acceptedBaseType)
+        assertTrue(ambiguous.detail.orEmpty().contains("not the validated"))
+
+        val bfF8hp = Uv5rProtocol.classifyFirmware(firmware("  Ver BFP3V3 F"))
+        assertEquals(null, bfF8hp.acceptedBaseType)
+        assertTrue(bfF8hp.rejectedModel.orEmpty().contains("BF-F8HP"))
+
+        val standardUv5r = Uv5rProtocol.classifyFirmware(firmware("  Ver  BFB291 "))
+        assertEquals("BFB", standardUv5r.acceptedBaseType)
     }
 
     @Test

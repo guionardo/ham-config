@@ -35,7 +35,6 @@ First open-source release.
 
 - Additional cable chipsets (FTDI, CP210x, PL2303, CDC) are supported by the
   serial library but still need physical validation (issue #7).
-- UV-5R/UV-82X3 firmware base-type classification needs refinement (issue #10).
 - Other radio models and firmware variants require dedicated captures and
   fixtures before support is claimed.
 - CSV comments are portable CSV/editor data and are not stored in the

@@ -5,7 +5,7 @@
 See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 **Core value:** A radio operator can safely back up, inspect, edit, and restore a radio without needing a desktop computer.
-**Current focus:** v0.1.0 release ready — remaining hardware matrix and classification follow-ups
+**Current focus:** v0.1.0 release ready — remaining hardware cable-chipset matrix
 
 ## Current Position
 
@@ -63,29 +63,30 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   verification checklist, licensing notices (GPL-3.0 plus third-party MIT/
   Apache/EPL notices), synthetic fixtures, and repeatable debug/release builds
   verified with Gradle `assembleRelease`.
+- Firmware marker classification now explicitly accepts validated `HN5RV011`
+  as UV-5R-family and rejects exact `HN5RV01` as UV-82X3, with ambiguous
+  `HN5RV01`-prefixed strings rejected instead of falling through to `N5RV`.
+  Other BF-F8HP/UV-82HP markers are reported clearly.
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
-  and dropped-byte downloads, HN5RV011 firmware, UV-5R writes with verification,
-  original-firmware write ranges, unsupported firmware rejection, mismatches,
-  timeouts, RT-85 framing/checksum/protocol tags, RT-85 write ranges, read-back
-  retries and volatile-bit tolerance, channel/settings round trips, unknown
-  byte preservation, CSV parsing/formatting/validation, backup storage/loading,
-  offline manifest permissions, and serial buffering (80 tests).
+  and dropped-byte downloads, HN5RV011 firmware, UV-82X3/ambiguous firmware
+  rejection, UV-5R writes with verification, original-firmware write ranges,
+  unsupported firmware rejection, mismatches, timeouts, RT-85
+  framing/checksum/protocol tags, RT-85 write ranges, read-back retries and
+  volatile-bit tolerance, channel/settings round trips, unknown byte
+  preservation, CSV parsing/formatting/validation, backup storage/loading,
+  offline manifest permissions, and serial buffering (83 tests).
 
 ## Next Actions
 
 1. Validate additional USB cable chipsets (FTDI/CP210x/PL2303/CDC) as hardware
    becomes available; track in issue #7.
-2. Refine UV-5R/UV-82X3 firmware base-type classification in issue #10.
-3. Sign and publish v0.1.0 release artifacts using a local/CI secret keystore;
+2. Sign and publish v0.1.0 release artifacts using a local/CI secret keystore;
    never commit signing material.
 
 ## Open Follow-ups
 
 - The validated physical unit is a Baofeng UV-5RA, which CHIRP configures as a
   UV-5R; the driver labels it under the UV-5R family.
-- `HN5RV011` is accepted as a UV-5R variant, but `HN5RV01` is also listed as a
-  UV-82X3 marker in CHIRP. Track stricter multi-model classification before
-  broadening driver matching.
 - Retevis RT-85 shares the UV88 protocol with TYT TH-88; only the UV88
   fingerprint is accepted. The RT-85 sets reserved work-mode bit `0x20` at
   offset `0x1140` after writes; verification tolerates only that observed bit.
@@ -109,4 +110,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-30 after Phase 5 release preparation for v0.1.0*
+*Last updated: 2026-12-30 after refining UV-5R/UV-82X3 firmware classification*

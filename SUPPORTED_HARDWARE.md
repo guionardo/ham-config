@@ -24,10 +24,12 @@ used a Redmi Note 9S (Android 12) and a CH340 cable.
   original firmware (`BFB` versions below 291) uses the limited auxiliary write
   ranges. Unknown or unsupported base types are rejected before a backup is
   saved.
-- **UV-82X3 classification overlap:** `HN5RV01` is mapped by CHIRP to UV-82X3,
-  while `HN5RV011` is accepted as a UV-5R-family firmware. The marker
-  classification needs refinement before broadening multi-model matching
-  (issue #10). Do not assume a UV-82X3 is compatible with this build.
+- **UV-82X3 classification:** Firmware classification gives explicit
+  precedence to the validated `HN5RV011` UV-5R-family marker. The exact
+  `HN5RV01` marker is reported as Baofeng/Radioddity UV-82X3 and rejected, and
+  other `HN5RV01`-prefixed strings (for example `HN5RV012`) are rejected as
+  ambiguous instead of silently matching the shorter `N5RV` marker. Do not
+  assume a UV-82X3 is compatible with this build.
 - **RT-85:** Only the `UV88` fingerprint is accepted. Other UV88-protocol
   fingerprints are explicitly rejected: `UV99` (Retevis RA89), `UV78`
   (Explorer QRZ-1), `UV29` (Retevis P2), and `UV98` (TYT TH-98). TYT TH-UV88
@@ -105,5 +107,4 @@ granted per device; if access is denied, tap **Grant USB permission** again.
   beep). Unknown image fields are preserved when applying edits.
 - The product is configuration-only. Live radio control, voice/audio, PTT,
   DMR/digital modes, and cloud sync are out of scope for v1.
-- Additional chipset validation is tracked in issue #7; firmware base-type
-  classification is tracked in issue #10.
+- Additional chipset validation is tracked in issue #7.

@@ -53,7 +53,64 @@ internal object Uv5rProtocol {
         bytes("UV6") to "Baofeng UV-6",
         bytes("BFP3V3 B") to "Baofeng KT-980HP",
         bytes("BFP3V3 F") to "Baofeng BF-F8HP",
-        bytes("HN5RV01") to "Baofeng UV-82X3",
+        bytes("N5R-3") to "Baofeng BF-F8HP",
+        bytes("N5R3") to "Baofeng BF-F8HP",
+        bytes("F5R3") to "Baofeng BF-F8HP",
+        bytes("BFT") to "Baofeng BF-F8HP",
+        bytes("N82-3") to "Baofeng UV-82HP",
+        bytes("N823") to "Baofeng UV-82HP",
+        bytes("HN5RV01") to "Baofeng UV-82X3 (Radioddity UV-82X3)",
+    )
+
+    /**
+     * Classifies the firmware marker with explicit precedence for the known
+     * HN5RV01 / HN5RV011 overlap.
+     *
+     * `HN5RV011` is the validated UV-5R-family firmware marker, while the
+     * exact `HN5RV01` marker belongs to UV-82X3. Other `HN5RV01` prefixes are
+     * rejected as ambiguous instead of silently matching the shorter N5RV
+     * UV-5R marker.
+     */
+    fun classifyFirmware(firmware: ByteArray): FirmwareClassification {
+        val label = firmwareLabel(firmware)
+        if (label == UV5R_HN5RV011_MARKER) {
+            return FirmwareClassification(acceptedBaseType = "N5RV")
+        }
+        if (label == UV82X3_MARKER) {
+            return FirmwareClassification(rejectedModel = "Baofeng UV-82X3 (Radioddity UV-82X3)")
+        }
+        if (label.startsWith(UV82X3_MARKER)) {
+            return FirmwareClassification(
+                rejectedModel = "ambiguous HN5RV01-prefixed radio",
+                detail = "Firmware '$label' matches the UV-82X3 marker prefix but is not the validated UV-5R-family HN5RV011 marker.",
+            )
+        }
+        val other = OTHER_BASE_TYPES
+            .sortedByDescending { (marker, _) -> marker.size }
+            .firstOrNull { (marker, _) -> label.contains(marker.decodeToString()) }
+        if (other != null) {
+            return FirmwareClassification(rejectedModel = other.second)
+        }
+        val uv5r = UV5R_BASE_TYPES
+            .sortedByDescending { it.size }
+            .firstOrNull { marker -> label.contains(marker.decodeToString()) }
+        if (uv5r != null) {
+            return FirmwareClassification(acceptedBaseType = uv5r.decodeToString())
+        }
+        return FirmwareClassification()
+    }
+
+    fun firmwareLabel(firmware: ByteArray): String = buildString(firmware.size) {
+        firmware.forEach { byte ->
+            val value = byte.toInt() and 0xFF
+            append(if (value in 0x20..0x7E) value.toChar() else ' ')
+        }
+    }.trim()
+
+    data class FirmwareClassification(
+        val acceptedBaseType: String? = null,
+        val rejectedModel: String? = null,
+        val detail: String? = null,
     )
 
     fun readBlockCommand(address: Int, size: Int): ByteArray = byteArrayOf(
@@ -93,6 +150,9 @@ internal object Uv5rProtocol {
         val address: Int,
         val length: Int,
     )
+
+    private const val UV5R_HN5RV011_MARKER = "HN5RV011"
+    private const val UV82X3_MARKER = "HN5RV01"
 
     private fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { index ->
         values[index].toByte()

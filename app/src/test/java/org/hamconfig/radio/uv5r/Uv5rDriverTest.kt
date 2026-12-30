@@ -132,6 +132,43 @@ class Uv5rDriverTest {
     }
 
     @Test
+    fun `rejects UV-82X3 HN5RV01 firmware before downloading memory`() {
+        val fixture = loadFixture().copyOf()
+        val firmware = ByteArray(14) { 0xFF.toByte() }
+        "HN5RV01".encodeToByteArray().copyInto(firmware)
+        firmware.copyInto(fixture, destinationOffset = 0x1838)
+        val transport = FakeUv5rTransport(fixture)
+
+        val error = assertThrows(RadioException::class.java) {
+            driver().read(transport)
+        }
+
+        assertTrue(error.message.orEmpty().contains("Baofeng UV-82X3"))
+        assertTrue(error.message.orEmpty().contains("unsupported radio firmware"))
+        assertTrue(error.message.orEmpty().contains("HN5RV01"))
+        assertEquals(3, transport.commands.size)
+        assertTrue(transport.closed)
+    }
+
+    @Test
+    fun `rejects ambiguous HN5RV01-prefixed firmware`() {
+        val fixture = loadFixture().copyOf()
+        val firmware = ByteArray(14) { 0xFF.toByte() }
+        "HN5RV012".encodeToByteArray().copyInto(firmware)
+        firmware.copyInto(fixture, destinationOffset = 0x1838)
+        val transport = FakeUv5rTransport(fixture)
+
+        val error = assertThrows(RadioException::class.java) {
+            driver().read(transport)
+        }
+
+        assertTrue(error.message.orEmpty().contains("ambiguous"))
+        assertTrue(error.message.orEmpty().contains("HN5RV012"))
+        assertEquals(3, transport.commands.size)
+        assertTrue(transport.closed)
+    }
+
+    @Test
     fun `uses A58 ident magic for BF-F8HP style variant`() {
         val fixture = loadFixture()
         val transport = FakeUv5rTransport(
