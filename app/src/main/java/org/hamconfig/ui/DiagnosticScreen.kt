@@ -42,9 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.hamconfig.R
+import org.hamconfig.config.RadioChannel
+import org.hamconfig.config.RadioSettingField
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.radio.RadioModel
+import org.hamconfig.radio.StoredBackup
 import org.hamconfig.usb.UsbDeviceSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,10 +62,21 @@ fun DiagnosticScreen(
     onLoopbackTest: () -> Unit,
     onReadRadio: () -> Unit,
     onWriteBackup: () -> Unit,
+    onImportCsv: () -> Unit,
+    onExportCsv: () -> Unit,
+    onApplyConfiguration: () -> Unit,
+    onDiscardConfiguration: () -> Unit,
+    onLoadBackup: (StoredBackup) -> Unit,
+    onUpdateChannel: (RadioChannel) -> Unit,
+    onDeleteChannel: (Int) -> Unit,
+    onUpdateSetting: (String, Int) -> Unit,
 ) {
     var showWriteConfirmation by remember { mutableStateOf(false) }
+    var editingChannel by remember { mutableStateOf<RadioChannel?>(null) }
+    var editingSetting by remember { mutableStateOf<RadioSettingField?>(null) }
     val selected = state.selectedDevice
     val writeEnabled = !state.busy &&
+        !state.configDirty &&
         selected != null &&
         selected.hasPermission &&
         selected.driverName != null &&
@@ -170,7 +184,61 @@ fun DiagnosticScreen(
                     onWriteBackup = { showWriteConfirmation = true },
                 )
             }
+
+            state.configuration?.let { configuration ->
+                ConfigurationSection(
+                    configuration = configuration,
+                    dirty = state.configDirty,
+                    busy = state.busy,
+                    onImportCsv = onImportCsv,
+                    onExportCsv = onExportCsv,
+                    onApply = onApplyConfiguration,
+                    onDiscard = onDiscardConfiguration,
+                    onEditChannel = { editingChannel = it },
+                    onAddChannel = {
+                        defaultChannel(configuration)?.let { editingChannel = it }
+                    },
+                    onEditSetting = { editingSetting = it },
+                )
+            }
+
+            SavedBackupsCard(
+                backups = state.savedBackups,
+                busy = state.busy,
+                onLoad = onLoadBackup,
+            )
         }
+    }
+
+    val configuration = state.configuration
+    editingChannel?.let { channel ->
+        if (configuration != null) {
+            ChannelEditDialog(
+                channel = channel,
+                isNew = configuration.channelByLocation[channel.location] == null,
+                allChannels = configuration.channels,
+                capabilities = configuration.capabilities,
+                onDismiss = { editingChannel = null },
+                onSave = { updated ->
+                    onUpdateChannel(updated)
+                    editingChannel = null
+                },
+                onDelete = {
+                    onDeleteChannel(channel.location)
+                    editingChannel = null
+                },
+            )
+        }
+    }
+    editingSetting?.let { setting ->
+        SettingEditDialog(
+            setting = setting,
+            onDismiss = { editingSetting = null },
+            onSave = { value ->
+                onUpdateSetting(setting.id, value)
+                editingSetting = null
+            },
+        )
     }
 
     if (showWriteConfirmation) {

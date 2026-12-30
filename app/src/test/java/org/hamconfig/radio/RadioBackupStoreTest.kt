@@ -38,6 +38,7 @@ class RadioBackupStoreTest {
             assertTrue(metadata.contains("firmware=Ver  BFB291"))
             assertTrue(metadata.contains("base_type=BFB"))
             assertTrue(metadata.contains("ident_hex=AA 42 46 42 32 39 31 DD"))
+            assertTrue(metadata.contains("is_original_firmware=false"))
             assertTrue(metadata.contains("size=${bytes.size}"))
             assertTrue(metadata.contains("sha256=${image.sha256}"))
             assertTrue(metadata.contains("saved_at=2026-12-29T22:15:30Z"))
@@ -82,6 +83,60 @@ class RadioBackupStoreTest {
             }
 
             assertTrue(error.message.orEmpty().contains("Could not save backup"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+
+    @Test
+    fun `lists saved backups and loads only matching checksum`() {
+        val directory = Files.createTempDirectory("ham-config-backups").toFile()
+        try {
+            val bytes = ByteArray(0x1948) { index -> (index * 7 + 3).toByte() }
+            val image = testImage(bytes)
+            val store = RadioBackupStore(directory)
+            val saved = store.save(image)
+
+            val entries = store.listSavedBackups()
+
+            assertEquals(1, entries.size)
+            val entry = entries.single()
+            assertEquals(image.model, entry.model)
+            assertEquals(image.identity, entry.identity)
+            assertEquals(image.sha256, entry.sha256)
+            assertEquals(saved.imageFile, entry.imageFile)
+            val loaded = store.loadSavedBackup(entry)
+            assertArrayEquals(bytes, loaded.bytes)
+            assertEquals(image.sha256, loaded.sha256)
+
+            saved.imageFile.writeBytes(bytes.copyOf().also { it[0] = (it[0].toInt() xor 0xFF).toByte() })
+            val error = assertThrows(RadioException::class.java) {
+                store.loadSavedBackup(entry)
+            }
+            assertTrue(error.message.orEmpty().contains("does not match its metadata checksum"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `infers original firmware flag for older metadata without field`() {
+        val directory = Files.createTempDirectory("ham-config-backups").toFile()
+        try {
+            val bytes = ByteArray(0x1948) { 0x42 }
+            val image = testImage(bytes)
+            val store = RadioBackupStore(directory)
+            val saved = store.save(image)
+            val metadata = saved.metadataFile.readText()
+                .lines()
+                .filterNot { it.startsWith("is_original_firmware=") }
+                .joinToString("\n")
+            saved.metadataFile.writeText(metadata)
+
+            val loaded = store.loadSavedBackup(store.listSavedBackups().single())
+
+            assertEquals(false, loaded.identity.isOriginalFirmware)
         } finally {
             directory.deleteRecursively()
         }

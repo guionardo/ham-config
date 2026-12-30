@@ -11,8 +11,11 @@ support using the RT-85/UV88 protocol: the complete radio image is downloaded,
 validated, identified, and saved as a local backup. Writes are enabled only for
 the backup just read in the same session, behind an explicit confirmation and
 matching identity/firmware/auxiliary checks, with progress and read-back
-verification. Both UV-5R/UV-5RA and RT-85 write flows have been validated on
-physical hardware. The project is a single `app` module using Kotlin, Jetpack Compose, and a minimum Android version
+verification. Both UV-5R/UV-5RA/UV-S9 and RT-85 write flows have been validated
+on physical hardware. Phase 4 adds a local channel/settings editor with
+validation, CHIRP-compatible CSV import/export, backup image creation on apply,
+and saved-backup loading for restore. The project is a single `app` module using
+Kotlin, Jetpack Compose, and a minimum Android version
 of API 26. Gradle wrapper files
 are committed, so no separate Gradle installation is required. You do need JDK
 17 or newer (with `javac`) and the Android SDK platform, build tools, and
@@ -102,14 +105,22 @@ port and must also remain connected to a computer.
    **Read radio and save
    backup**. The backup image and metadata are stored in the app's external
    files directory under `backups/`.
-10. To write, keep the radio connected, use **Write backup to radio…**, read the
-    warning carefully, and confirm. The app refuses mismatched radios or images
-    and verifies the written image by reading it back in the clone session;
-    keep the radio connected until verification finishes. The UV-5R write path
-    was validated on a physical UV-5RA with `HN5RV011` firmware (handled by
-    CHIRP as a UV-5R), a physical UV-S9 (`HN5RV011`, handled by the UV-5R
-    family selection), and the RT-85 write path was validated on a physical
-    RT-85 with `UV88` firmware.
+10. After a read, scroll to **Configuration editor** to inspect or edit
+    channels and supported radio settings. **Import CSV…** / **Export CSV…**
+    use CHIRP's portable channel CSV format. **Apply changes** validates the
+    configuration, creates a new backup image, and keeps the original backup.
+    **Discard changes** restores the editor from the current image.
+11. Saved backups are listed below the editor; **Load** loads a saved backup
+    image for restore. It still requires a compatible connected radio before
+    writing.
+12. To write, keep the radio connected, apply or discard editor changes, use
+    **Write backup to radio…**, read the warning carefully, and confirm. The
+    app refuses mismatched radios or images and verifies the written image by
+    reading it back in the clone session; keep the radio connected until
+    verification finishes. The UV-5R write path was validated on a physical
+    UV-5RA with `HN5RV011` firmware (handled by CHIRP as a UV-5R), a physical
+    UV-S9 (`HN5RV011`, handled by the UV-5R family selection), and the RT-85
+    write path was validated on a physical RT-85 with `UV88` firmware.
 
 Command-line checks:
 

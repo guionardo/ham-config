@@ -51,6 +51,17 @@ RT-85's observed reserved work-mode bit (`0x20` at offset `0x1140`) during
 read-back verification. See [`AGENTS.md`](AGENTS.md) and
 [`.planning/ROADMAP.md`](.planning/ROADMAP.md).
 
+Phase 4 configuration support is implemented: the diagnostics screen decodes
+the validated radio image into editable channels and supported radio settings,
+validates frequencies, tones, DTCS, duplex/offset, power, bandwidth, tuning
+steps, names, and model limits, and preserves unknown image bytes when applying
+edits. Applying changes creates a new backup image while keeping the original
+backup; saved backups can be listed and loaded for restore to a compatible
+radio. CHIRP-compatible CSV import/export supports the modern CHIRP header,
+legacy/minimal files, quoted fields, comments, and validation of imported
+values. UV-5R-family and RT-85 images are covered by deterministic round-trip
+tests.
+
 New contributors should start with [`DEVELOPMENT.md`](DEVELOPMENT.md). It
 explains the Android setup, building and testing commands, physical-device
 testing, and the small amount of Kotlin/Compose vocabulary needed for this

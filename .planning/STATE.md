@@ -5,7 +5,7 @@
 See: `.planning/PROJECT.md` (updated 2026-12-29)
 
 **Core value:** A radio operator can safely back up, inspect, edit, and restore a radio without needing a desktop computer.
-**Current focus:** Phase 4 — Configuration editor
+**Current focus:** Phase 5 — Safe write workflow and release
 
 ## Current Position
 
@@ -52,17 +52,23 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   transport reopen and retry window before read-back, and the radio sets
   reserved work-mode bit `0x20` at image offset `0x1140` when leaving write
   mode (verification tolerates only that bit).
+- Phase 4 configuration editor implemented for UV-5R-family and RT-85:
+  model-aware channel and settings editing, validation, unknown-byte
+  preservation, new-image backup on apply, saved-backup listing/loading for
+  restore, and CHIRP-compatible CSV import/export (modern/legacy/minimal,
+  quoted fields, comments, and value validation).
 - Deterministic JVM tests cover protocol commands, ident normalization, normal
   and dropped-byte downloads, HN5RV011 firmware, UV-5R writes with verification,
   original-firmware write ranges, unsupported firmware rejection, mismatches,
   timeouts, RT-85 framing/checksum/protocol tags, RT-85 write ranges, read-back
-  retries and volatile-bit tolerance, backup saving, and serial buffering
-  (64 tests).
+  retries and volatile-bit tolerance, channel/settings round trips, unknown
+  byte preservation, CSV parsing/formatting/validation, backup storage/loading,
+  and serial buffering (79 tests).
 
 ## Next Actions
 
-1. Start Phase 4 configuration editing and CHIRP-compatible CSV import/export
-   using the validated UV-5R-family and RT-85 image layouts.
+1. Finish Phase 5 release work: offline/SAFE-03/04 documentation, licensing
+   notices, repeatable debug/release build documentation, and release checklist.
 2. Track remaining USB cable-chipset validation in issue #7.
 3. Refine firmware base-type classification around #10.
 
@@ -79,7 +85,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
 - Baofeng UV-S9 reports `HN5RV011`/`N5RV` and is stored under the UV-5R-family
   selection; its image is compatible with the validated UV-5R layout.
 - Phase 5 still covers release documentation, licensing, offline checklist,
-  and broader workflow polish.
+  SAFE-03/SAFE-04 verification, and broader workflow polish.
+- Editor changes are validated and round-tripped in JVM tests; physical radio
+  read/write validation covers the underlying image write paths, while a full
+  edit-then-write hardware test remains optional follow-up.
 
 ## Key Risks
 
@@ -92,4 +101,4 @@ See: `.planning/PROJECT.md` (updated 2026-12-29)
   procedures.
 
 ---
-*Last updated: 2026-12-30 after physical UV-S9 read/write validation*
+*Last updated: 2026-12-30 after Phase 4 configuration editor and CSV implementation*

@@ -1,6 +1,7 @@
 package org.hamconfig.radio
 
 import java.io.File
+import org.hamconfig.transport.Hex
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -12,6 +13,15 @@ data class SavedBackup(
     val imageFile: File,
     val metadataFile: File,
     val sha256: String,
+)
+
+data class StoredBackup(
+    val imageFile: File,
+    val metadataFile: File,
+    val model: RadioModel,
+    val identity: RadioIdentity,
+    val sha256: String,
+    val size: Int,
 )
 
 /**
@@ -56,6 +66,7 @@ class RadioBackupStore(
             appendLine("base_type=${image.identity.baseType}")
             appendLine("ident_hex=${image.identity.identHex}")
             appendLine("firmware_hex=${image.identity.firmwareHex}")
+            appendLine("is_original_firmware=${image.identity.isOriginalFirmware?.toString() ?: "null"}")
             appendLine("size=${image.size}")
             appendLine("sha256=${image.sha256}")
             appendLine("saved_at=${clock.instant()}")
@@ -72,6 +83,125 @@ class RadioBackupStore(
             metadataFile = metadataFile,
             sha256 = image.sha256,
         )
+    }
+
+
+    fun listSavedBackups(): List<StoredBackup> {
+        if (!directory.exists()) return emptyList()
+        val files = directory.listFiles { file ->
+            file.isFile && file.name.endsWith(".txt")
+        }?.toList().orEmpty()
+        return files.mapNotNull { metadataFile ->
+            runCatching { parseStoredBackup(metadataFile) }.getOrNull()
+        }.sortedByDescending { it.imageFile.lastModified() }
+    }
+
+    fun loadSavedBackup(backup: StoredBackup): RadioImage {
+        if (!backup.imageFile.isFile) {
+            throw RadioException("Backup image ${backup.imageFile.name} is missing.")
+        }
+        val bytes = backup.imageFile.readBytes()
+        if (bytes.size != backup.size) {
+            throw RadioException(
+                "Backup image ${backup.imageFile.name} is ${bytes.size} bytes; " +
+                    "metadata expects ${backup.size}.",
+            )
+        }
+        val image = RadioImage(
+            model = backup.model,
+            identity = backup.identity,
+            bytes = bytes,
+        )
+        if (image.sha256 != backup.sha256) {
+            throw RadioException(
+                "Backup image ${backup.imageFile.name} does not match its metadata checksum.",
+            )
+        }
+        return image
+    }
+
+    private fun parseStoredBackup(metadataFile: File): StoredBackup {
+        val values = metadataFile.readLines()
+            .mapNotNull { line ->
+                val separator = line.indexOf('=')
+                if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 1)
+            }
+            .toMap()
+        val modelId = values["model_id"] ?: throw IOException("Missing model_id")
+        val model = RadioModel.entries.firstOrNull { it.id == modelId }
+            ?: throw IOException("Unsupported model_id $modelId")
+        val imageName = values["image_file"] ?: throw IOException("Missing image_file")
+        val imageFile = File(directory, imageName)
+        val identBytes = parseHexBytes(values["ident_hex"] ?: throw IOException("Missing ident_hex"))
+        val identHex = Hex.format(identBytes)
+        val firmwareHex = values["firmware_hex"] ?: throw IOException("Missing firmware_hex")
+        val firmwareBytes = parseHexBytes(firmwareHex)
+        val firmwareLabel = values["firmware"] ?: throw IOException("Missing firmware")
+        val baseType = values["base_type"] ?: throw IOException("Missing base_type")
+        val sha256 = values["sha256"] ?: throw IOException("Missing sha256")
+        val size = values["size"]?.toIntOrNull() ?: throw IOException("Missing or invalid size")
+        val isOriginal = values["is_original_firmware"].let { raw ->
+            when (raw) {
+                "true" -> true
+                "false" -> false
+                "null" -> null
+                else -> inferOriginalFlag(model, firmwareBytes)
+            }
+        }
+        val identity = RadioIdentity(
+            model = model,
+            identHex = identHex,
+            firmwareLabel = firmwareLabel,
+            firmwareHex = firmwareHex,
+            baseType = baseType,
+            isOriginalFirmware = isOriginal,
+        )
+        return StoredBackup(
+            imageFile = imageFile,
+            metadataFile = metadataFile,
+            model = model,
+            identity = identity,
+            sha256 = sha256,
+            size = size,
+        )
+    }
+
+    private fun parseHexBytes(text: String): ByteArray {
+        return text.trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .map { token ->
+                require(token.length == 2) { "Invalid hex token $token" }
+                token.toInt(16).toByte()
+            }
+            .toByteArray()
+    }
+
+    private fun inferOriginalFlag(model: RadioModel, firmware: ByteArray): Boolean? {
+        if (model != RadioModel.BAOFENG_UV5R) return null
+        val marker = "BFB".encodeToByteArray()
+        val start = firmware.indexOfSubarray(marker)
+        if (start < 0 || start + marker.size + 3 > firmware.size) return null
+        val version = firmware.copyOfRange(start + marker.size, start + marker.size + 3)
+            .toString(Charsets.US_ASCII)
+            .toIntOrNull()
+            ?: return null
+        return version < 291
+    }
+
+    private fun ByteArray.indexOfSubarray(needle: ByteArray): Int {
+        if (needle.isEmpty()) return 0
+        if (needle.size > size) return -1
+        for (start in 0..size - needle.size) {
+            var matched = true
+            for (index in needle.indices) {
+                if (this[start + index] != needle[index]) {
+                    matched = false
+                    break
+                }
+            }
+            if (matched) return start
+        }
+        return -1
     }
 
     private fun uniqueImageFile(baseName: String): File {

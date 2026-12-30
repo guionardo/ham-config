@@ -21,13 +21,13 @@
 
 ### Configuration
 
-- [ ] **CONFIG-01**: User can view and edit supported memory-channel fields.
-- [ ] **CONFIG-02**: User can view and edit supported radio/menu settings.
-- [ ] **CONFIG-03**: User can save a local backup before editing or writing. (Complete image backup with metadata sidecar and backup-before-write flow implemented and physically validated for UV-5R; editor pending.)
-- [ ] **CONFIG-04**: User can restore a saved backup to the same compatible radio model.
-- [ ] **CONFIG-05**: App validates frequencies, tones, power, bandwidth, and model limits before writing.
-- [ ] **CONFIG-06**: User can import CHIRP-compatible CSV memory files using CHIRP's header and field conventions.
-- [ ] **CONFIG-07**: User can export edited memory channels as CHIRP-compatible CSV files.
+- [x] **CONFIG-01**: User can view and edit supported memory-channel fields. (UV-5R-family and RT-85 channel editor with frequency, duplex/offset, tones, DTCS, mode, step, skip, power, name, and CSV comment.)
+- [x] **CONFIG-02**: User can view and edit supported radio/menu settings. (UV-5R-family squelch/backlight/beep and RT-85 squelch/beep editor fields.)
+- [x] **CONFIG-03**: User can save a local backup before editing or writing. (Complete image backup with metadata sidecar, original backup retention, and backup-before-write flow implemented and physically validated.)
+- [x] **CONFIG-04**: User can restore a saved backup to the same compatible radio model. (Saved backups can be listed and loaded into the editor; writes retain compatibility, confirmation, and read-back gates.)
+- [x] **CONFIG-05**: App validates frequencies, tones, power, bandwidth, and model limits before writing. (Model-aware validation covers channels, tones/DTCS/cross modes, duplex/offset, names, power, modes, tuning steps, and settings.)
+- [x] **CONFIG-06**: User can import CHIRP-compatible CSV memory files using CHIRP's header and field conventions. (Modern, legacy, minimal, quoted, and commented CHIRP CSV input validated.)
+- [x] **CONFIG-07**: User can export edited memory channels as CHIRP-compatible CSV files. (Modern CHIRP 21-column header with model-aware power/step/tone formatting.)
 
 ### Safety and Usability
 
@@ -56,7 +56,7 @@
 |-------------------|-------|--------|
 | USB-01–04 | Phase 1 | Complete for CH340; other chipsets tracked in #7 |
 | RADIO-01–04 | Phases 2–3 | Complete for UV-5R/UV-5RA/UV-S9 and RT-85 |
-| CONFIG-01–07 | Phase 4 | Backup-before-write validated for UV-5R; editor, CSV, and restore pending |
+| CONFIG-01–07 | Phase 4 | Complete: editor, validation, CHIRP CSV, backup retention, and saved-backup loading for UV-5R/UV-5RA/UV-S9 and RT-85 |
 | SAFE-01–04 | Phase 5 | SAFE-01/02 hardware-validated for UV-5R; offline/release documentation pending |
 
 **Coverage:** 19 v1 requirements; all mapped to phases.

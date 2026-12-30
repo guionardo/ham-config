@@ -4,7 +4,9 @@ import android.content.Intent
 import android.hardware.usb.UsbManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,6 +24,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             HamConfigTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val importCsvLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument(),
+                ) { uri -> uri?.let(viewModel::importCsv) }
+                val exportCsvLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/csv"),
+                ) { uri -> uri?.let(viewModel::exportCsv) }
                 DiagnosticScreen(
                     state = uiState,
                     onRefresh = viewModel::refresh,
@@ -32,6 +40,18 @@ class MainActivity : ComponentActivity() {
                     onLoopbackTest = viewModel::runLoopbackTest,
                     onReadRadio = viewModel::readRadioAndSaveBackup,
                     onWriteBackup = viewModel::writeLastBackup,
+                    onImportCsv = {
+                        importCsvLauncher.launch(
+                            arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"),
+                        )
+                    },
+                    onExportCsv = { exportCsvLauncher.launch("ham-config-channels.csv") },
+                    onApplyConfiguration = viewModel::applyConfiguration,
+                    onDiscardConfiguration = viewModel::discardConfigurationChanges,
+                    onLoadBackup = viewModel::loadSavedBackup,
+                    onUpdateChannel = viewModel::updateChannel,
+                    onDeleteChannel = viewModel::deleteChannel,
+                    onUpdateSetting = viewModel::updateSetting,
                 )
             }
         }

@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.app.PendingIntent
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hamconfig.R
+import org.hamconfig.config.ChirpCsv
+import org.hamconfig.config.RadioChannel
+import org.hamconfig.config.RadioConfiguration
+import org.hamconfig.config.RadioConfigurationCodecs
+import org.hamconfig.config.RadioConfigurationException
+import org.hamconfig.config.RadioConfigurationValidator
 import org.hamconfig.radio.RadioBackupStore
 import org.hamconfig.radio.RadioDriver
 import org.hamconfig.radio.RadioImage
@@ -26,6 +33,7 @@ import org.hamconfig.radio.RadioException
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.RadioWritePhase
 import org.hamconfig.radio.RadioWriteProgress
+import org.hamconfig.radio.StoredBackup
 import org.hamconfig.radio.rt85.Rt85Driver
 import org.hamconfig.radio.uv5r.Uv5rDriver
 import org.hamconfig.transport.ProbeOutcome
@@ -62,6 +70,9 @@ data class DiagnosticUiState(
     val statusMessage: String? = null,
     val statusIsError: Boolean = false,
     val lastBackup: BackupSummary? = null,
+    val savedBackups: List<StoredBackup> = emptyList(),
+    val configuration: RadioConfiguration? = null,
+    val configDirty: Boolean = false,
     val progress: OperationProgress? = null,
 ) {
     val selectedDevice: UsbDeviceSummary?
@@ -69,6 +80,12 @@ data class DiagnosticUiState(
 }
 
 private data class ReadOutcome(
+    val image: RadioImage,
+    val summary: BackupSummary,
+    val configuration: RadioConfiguration,
+)
+
+private data class AppliedConfiguration(
     val image: RadioImage,
     val summary: BackupSummary,
 )
@@ -111,6 +128,16 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         ContextCompat.registerReceiver(app, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         refresh()
+        refreshSavedBackups()
+    }
+
+    fun refreshSavedBackups() {
+        viewModelScope.launch {
+            val backups = withContext(Dispatchers.IO) {
+                runCatching { backupStore.listSavedBackups() }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(savedBackups = backups) }
+        }
     }
 
     fun refresh() {
@@ -327,6 +354,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         UsbSerialTransport(port, usbManager, driver.baudRate),
                     )
                     val saved = backupStore.save(image)
+                    val configuration = RadioConfigurationCodecs.forModel(image.model).decode(image)
                     ReadOutcome(
                         image = image,
                         summary = BackupSummary(
@@ -339,6 +367,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                             metadataFileName = saved.metadataFile.name,
                             directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
                         ),
+                        configuration = configuration,
                     )
                 }
             }
@@ -357,8 +386,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         ),
                         statusIsError = false,
                         lastBackup = outcome.summary,
+                        configuration = outcome.configuration,
+                        configDirty = false,
                     )
                 }
+                refreshSavedBackups()
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
@@ -379,6 +411,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val image = lastReadImage
         if (image == null) {
             setStatus(app.getString(R.string.msg_write_no_backup), isError = true)
+            return
+        }
+        if (_uiState.value.configDirty) {
+            setStatus(app.getString(R.string.msg_config_apply_before_write), isError = true)
             return
         }
         val device = selectedDeviceReadyForTransport() ?: return
@@ -435,6 +471,307 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         progress = null,
                         statusMessage = app.getString(
                             R.string.msg_write_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+
+
+    fun loadSavedBackup(backup: StoredBackup) {
+        if (_uiState.value.busy) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    statusMessage = app.getString(R.string.msg_backup_loading),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val image = backupStore.loadSavedBackup(backup)
+                    val configuration = RadioConfigurationCodecs.forModel(image.model).decode(image)
+                    image to configuration
+                }
+            }
+            result.onSuccess { (image, configuration) ->
+                lastReadImage = image
+                val summary = BackupSummary(
+                    modelName = backup.identity.model.displayName,
+                    firmwareLabel = backup.identity.firmwareLabel,
+                    baseType = backup.identity.baseType,
+                    size = backup.size,
+                    sha256 = backup.sha256,
+                    imageFileName = backup.imageFile.name,
+                    metadataFileName = backup.metadataFile.name,
+                    directoryPath = backup.imageFile.parentFile?.absolutePath.orEmpty(),
+                )
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        lastBackup = summary,
+                        configuration = configuration,
+                        configDirty = false,
+                        statusMessage = app.getString(
+                            R.string.msg_backup_loaded,
+                            backup.imageFile.name,
+                        ),
+                        statusIsError = false,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_backup_load_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateChannel(channel: RadioChannel) {
+        val state = _uiState.value
+        val configuration = state.configuration ?: run {
+            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+            return
+        }
+        if (state.busy) return
+        val channels = configuration.channels
+            .filterNot { it.location == channel.location }
+            .plus(channel)
+            .sortedBy { it.location }
+        _uiState.update {
+            it.copy(
+                configuration = configuration.copy(channels = channels),
+                configDirty = true,
+                statusIsError = false,
+            )
+        }
+    }
+
+    fun deleteChannel(location: Int) {
+        val state = _uiState.value
+        val configuration = state.configuration ?: return
+        if (state.busy) return
+        _uiState.update {
+            it.copy(
+                configuration = configuration.copy(
+                    channels = configuration.channels.filterNot { channel ->
+                        channel.location == location
+                    },
+                ),
+                configDirty = true,
+                statusIsError = false,
+            )
+        }
+    }
+
+    fun updateSetting(id: String, value: Int) {
+        val state = _uiState.value
+        val configuration = state.configuration ?: return
+        if (state.busy) return
+        val settings = configuration.settings.map { setting ->
+            if (setting.id == id) setting.copy(value = value) else setting
+        }
+        _uiState.update {
+            it.copy(
+                configuration = configuration.copy(settings = settings),
+                configDirty = true,
+                statusIsError = false,
+            )
+        }
+    }
+
+    fun applyConfiguration() {
+        val image = lastReadImage ?: run {
+            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+            return
+        }
+        val configuration = _uiState.value.configuration ?: return
+        if (_uiState.value.busy) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    statusMessage = app.getString(R.string.msg_config_applying),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val codec = RadioConfigurationCodecs.forModel(image.model)
+                    val updated = codec.encode(image, configuration)
+                    val saved = backupStore.save(updated)
+                    AppliedConfiguration(
+                        image = updated,
+                        summary = BackupSummary(
+                            modelName = updated.identity.model.displayName,
+                            firmwareLabel = updated.identity.firmwareLabel,
+                            baseType = updated.identity.baseType,
+                            size = updated.size,
+                            sha256 = saved.sha256,
+                            imageFileName = saved.imageFile.name,
+                            metadataFileName = saved.metadataFile.name,
+                            directoryPath = saved.imageFile.parentFile?.absolutePath.orEmpty(),
+                        ),
+                    )
+                }
+            }
+            result.onSuccess { applied ->
+                lastReadImage = applied.image
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        configDirty = false,
+                        lastBackup = applied.summary,
+                        statusMessage = app.getString(
+                            R.string.msg_config_applied,
+                            applied.summary.imageFileName,
+                            applied.summary.size,
+                            applied.summary.sha256,
+                        ),
+                        statusIsError = false,
+                    )
+                }
+                refreshSavedBackups()
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_config_invalid,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun discardConfigurationChanges() {
+        val image = lastReadImage ?: return
+        if (_uiState.value.busy) return
+        val configuration = runCatching {
+            RadioConfigurationCodecs.forModel(image.model).decode(image)
+        }.getOrNull() ?: return
+        _uiState.update {
+            it.copy(
+                configuration = configuration,
+                configDirty = false,
+                statusMessage = app.getString(R.string.msg_config_discarded),
+                statusIsError = false,
+            )
+        }
+    }
+
+    fun importCsv(uri: Uri) {
+        val state = _uiState.value
+        val configuration = state.configuration ?: run {
+            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+            return
+        }
+        if (state.busy) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    statusMessage = app.getString(R.string.msg_csv_importing),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = app.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                        ?: throw IOException("Could not open the selected CSV file.")
+                    val channels = ChirpCsv.parse(text, configuration.capabilities)
+                    configuration.copy(channels = channels)
+                }
+            }
+            result.onSuccess { imported ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        configuration = imported,
+                        configDirty = true,
+                        statusMessage = app.getString(
+                            R.string.msg_csv_imported,
+                            imported.channels.size,
+                        ),
+                        statusIsError = false,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_csv_import_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        statusIsError = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportCsv(uri: Uri) {
+        val state = _uiState.value
+        val configuration = state.configuration ?: run {
+            setStatus(app.getString(R.string.msg_config_no_radio), isError = true)
+            return
+        }
+        if (state.busy) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    busy = true,
+                    statusMessage = app.getString(R.string.msg_csv_exporting),
+                    statusIsError = false,
+                )
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val issues = RadioConfigurationValidator.validate(configuration)
+                    if (issues.isNotEmpty()) {
+                        throw RadioConfigurationException(issues)
+                    }
+                    val csv = ChirpCsv.export(configuration)
+                    app.contentResolver.openOutputStream(uri, "wt")
+                        ?.bufferedWriter(Charsets.UTF_8)
+                        ?.use { it.write(csv) }
+                        ?: throw IOException("Could not open the selected export file.")
+                    configuration.channels.size
+                }
+            }
+            result.onSuccess { count ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(R.string.msg_csv_exported, count),
+                        statusIsError = false,
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        busy = false,
+                        statusMessage = app.getString(
+                            R.string.msg_csv_export_failed,
                             error.message ?: error.javaClass.simpleName,
                         ),
                         statusIsError = true,

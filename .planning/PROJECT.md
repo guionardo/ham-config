@@ -21,11 +21,11 @@ needing a desktop computer.
 ### Active
 
 - [ ] Detect and authorize a supported USB programming cable.
-- [ ] Identify UV-5R/UV-S9 and RT-85 radios and read their complete configuration.
-- [ ] Display and edit channel and radio settings.
-- [ ] Write a validated configuration back to the radio with clear safety steps.
-- [ ] Save and restore portable configuration backups.
-- [ ] Import and export CHIRP-compatible CSV channel files.
+- [x] Identify UV-5R/UV-S9 and RT-85 radios and read their complete configuration.
+- [x] Display and edit channel and radio settings.
+- [x] Write a validated configuration back to the radio with clear safety steps.
+- [x] Save and restore portable configuration backups.
+- [x] Import and export CHIRP-compatible CSV channel files.
 - [ ] Support common cable chipsets without root access.
 
 ### Out of Scope
