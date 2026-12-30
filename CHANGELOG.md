@@ -19,6 +19,9 @@ First open-source release.
   commented files) with value validation.
 - Local backup metadata with SHA-256 checksums, automatic backup creation when
   applying edits, and saved-backup listing/loading for restore.
+- Tabbed Radio / Editor / Backups / Diagnostics UI with edge-to-edge layout,
+  adaptive navigation and multi-column channel grid on wide screens, and
+  preserved tab/scroll state.
 - Offline, configuration-only app with no network permission.
 - Deterministic JVM tests, synthetic protocol fixtures, hardware validation
   reports, supported-hardware documentation, release checklist, and licensing

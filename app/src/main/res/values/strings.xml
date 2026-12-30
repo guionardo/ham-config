@@ -161,4 +161,19 @@
     <string name="msg_backup_loading">Loading saved backup…</string>
     <string name="msg_backup_loaded">Loaded %1$s for restore. Use Write backup to radio… to write it.</string>
     <string name="msg_backup_load_failed">Could not load backup: %1$s</string>
+    <string name="tab_radio">Radio</string>
+    <string name="tab_editor">Editor</string>
+    <string name="tab_backups">Backups</string>
+    <string name="tab_diagnostics">Diagnostics</string>
+    <string name="radio_connection_ready">Cable selected. Transport details and loopback test are on the Diagnostics tab.</string>
+    <string name="action_open_diagnostics">Open Diagnostics</string>
+    <string name="action_edit_channels">Edit channels</string>
+    <string name="action_go_radio">Go to Radio</string>
+    <string name="action_go_backups">Go to Backups</string>
+    <string name="editor_empty_title">No configuration loaded</string>
+    <string name="editor_empty_hint">Read a radio on the Radio tab or load a saved backup from the Backups tab to start editing.</string>
+    <string name="backups_empty">No saved backups yet. Read a radio to create one.</string>
+    <string name="radio_backup_section">Current backup image</string>
+    <string name="write_dirty_disabled">Apply or discard editor changes before writing.</string>
+    <string name="config_summary">%1$d active channels · %2$d editable settings</string>
 </resources>

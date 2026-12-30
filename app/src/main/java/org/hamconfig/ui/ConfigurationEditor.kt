@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +52,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ConfigurationSection(
+fun EditorActionsCard(
     configuration: RadioConfiguration,
     dirty: Boolean,
     busy: Boolean,
@@ -59,13 +60,7 @@ fun ConfigurationSection(
     onExportCsv: () -> Unit,
     onApply: () -> Unit,
     onDiscard: () -> Unit,
-    onEditChannel: (RadioChannel) -> Unit,
-    onAddChannel: () -> Unit,
-    onEditSetting: (RadioSettingField) -> Unit,
 ) {
-    val canAddChannel = configuration.capabilities.locationRange.any {
-        it !in configuration.channelByLocation
-    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -88,6 +83,15 @@ fun ConfigurationSection(
                     fontWeight = FontWeight.Medium,
                 )
             }
+            Text(
+                text = stringResource(
+                    R.string.config_summary,
+                    configuration.channels.size,
+                    configuration.settings.size,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -105,14 +109,26 @@ fun ConfigurationSection(
                     Text(stringResource(R.string.action_discard_config))
                 }
             }
+        }
+    }
+}
 
-            HorizontalDivider()
-
+@Composable
+fun EditorSettingsCard(
+    settings: List<RadioSettingField>,
+    busy: Boolean,
+    onEditSetting: (RadioSettingField) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
                 text = stringResource(R.string.section_settings),
                 style = MaterialTheme.typography.titleMedium,
             )
-            configuration.settings.forEach { setting ->
+            settings.forEach { setting ->
                 OutlinedButton(
                     onClick = { onEditSetting(setting) },
                     enabled = !busy,
@@ -135,62 +151,66 @@ fun ConfigurationSection(
                     }
                 }
             }
+        }
+    }
+}
 
-            HorizontalDivider()
+@Composable
+fun EditorChannelsHeader(
+    channelCount: Int,
+    canAddChannel: Boolean,
+    busy: Boolean,
+    onAddChannel: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.section_channels, channelCount),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+            onClick = onAddChannel,
+            enabled = !busy && canAddChannel,
+        ) {
+            Text(stringResource(R.string.action_add_channel))
+        }
+    }
+}
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.section_channels, configuration.channels.size),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = onAddChannel,
-                    enabled = !busy && canAddChannel,
-                ) {
-                    Text(stringResource(R.string.action_add_channel))
-                }
-            }
-            if (configuration.channels.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.config_no_channels),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                configuration.channels.sortedBy { it.location }.forEach { channel ->
-                    Card(
-                        onClick = { onEditChannel(channel) },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.channel_row_title,
-                                    channel.location,
-                                    channel.name.ifBlank {
-                                        stringResource(R.string.channel_unnamed)
-                                    },
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                text = channelSummary(channel),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
+@Composable
+fun EditorChannelRow(
+    channel: RadioChannel,
+    busy: Boolean,
+    onClick: () -> Unit,
+) {
+    Card(
+        onClick = onClick,
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.channel_row_title,
+                    channel.location,
+                    channel.name.ifBlank {
+                        stringResource(R.string.channel_unnamed)
+                    },
+                ),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = channelSummary(channel),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -206,25 +226,25 @@ fun ChannelEditDialog(
     onSave: (RadioChannel) -> Unit,
     onDelete: () -> Unit,
 ) {
-    var locationText by remember { mutableStateOf(channel.location.toString()) }
-    var name by remember { mutableStateOf(channel.name) }
-    var rxMhz by remember { mutableStateOf(formatMhz(channel.rxFrequencyHz)) }
-    var offsetMhz by remember { mutableStateOf(formatMhz(channel.offsetHz)) }
-    var txToneText by remember { mutableStateOf(formatTone(channel.txToneHz)) }
-    var rxToneText by remember { mutableStateOf(formatTone(channel.rxToneHz)) }
-    var dtcsText by remember { mutableStateOf(channel.dtcsCode.toString()) }
-    var rxDtcsText by remember { mutableStateOf(channel.rxDtcsCode.toString()) }
-    var polarity by remember { mutableStateOf(channel.dtcsPolarity) }
-    var crossMode by remember { mutableStateOf(channel.crossMode) }
-    var stepText by remember { mutableStateOf(formatStep(channel.tuningStepKhz)) }
-    var comment by remember { mutableStateOf(channel.comment) }
+    var locationText by rememberSaveable { mutableStateOf(channel.location.toString()) }
+    var name by rememberSaveable { mutableStateOf(channel.name) }
+    var rxMhz by rememberSaveable { mutableStateOf(formatMhz(channel.rxFrequencyHz)) }
+    var offsetMhz by rememberSaveable { mutableStateOf(formatMhz(channel.offsetHz)) }
+    var txToneText by rememberSaveable { mutableStateOf(formatTone(channel.txToneHz)) }
+    var rxToneText by rememberSaveable { mutableStateOf(formatTone(channel.rxToneHz)) }
+    var dtcsText by rememberSaveable { mutableStateOf(channel.dtcsCode.toString()) }
+    var rxDtcsText by rememberSaveable { mutableStateOf(channel.rxDtcsCode.toString()) }
+    var polarity by rememberSaveable { mutableStateOf(channel.dtcsPolarity) }
+    var crossMode by rememberSaveable { mutableStateOf(channel.crossMode) }
+    var stepText by rememberSaveable { mutableStateOf(formatStep(channel.tuningStepKhz)) }
+    var comment by rememberSaveable { mutableStateOf(channel.comment) }
     var duplex by remember { mutableStateOf(channel.duplex) }
     var toneMode by remember { mutableStateOf(channel.toneMode) }
     var mode by remember { mutableStateOf(channel.mode) }
     var power by remember { mutableStateOf(channel.power) }
     var skip by remember { mutableStateOf(channel.skip) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var errorText by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
 
     val duplexOptions = listOf(
         Duplex.SIMPLEX to stringResource(R.string.duplex_simplex),
@@ -500,8 +520,8 @@ fun SettingEditDialog(
     onDismiss: () -> Unit,
     onSave: (Int) -> Unit,
 ) {
-    var valueText by remember { mutableStateOf(setting.value.toString()) }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var valueText by rememberSaveable { mutableStateOf(setting.value.toString()) }
+    var errorText by rememberSaveable { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -652,57 +672,74 @@ fun SavedBackupsCard(
     backups: List<StoredBackup>,
     busy: Boolean,
     onLoad: (StoredBackup) -> Unit,
+    onRefresh: () -> Unit,
 ) {
-    if (backups.isEmpty()) return
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = stringResource(R.string.section_saved_backups, backups.size),
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.section_saved_backups, backups.size),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = onRefresh, enabled = !busy) {
+                    Text(stringResource(R.string.action_refresh))
+                }
+            }
             Text(
                 text = stringResource(R.string.saved_backups_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            backups.forEach { backup ->
-                OutlinedButton(
-                    onClick = { onLoad(backup) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
+            if (backups.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.backups_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                backups.forEach { backup ->
+                    OutlinedButton(
+                        onClick = { onLoad(backup) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = stringResource(
-                                R.string.saved_backup_title,
-                                backup.identity.model.displayName,
-                                backup.identity.firmwareLabel,
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.saved_backup_summary,
-                                backup.imageFile.name,
-                                backup.size,
-                                backup.sha256.take(12),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(R.string.action_load_backup),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.saved_backup_title,
+                                    backup.identity.model.displayName,
+                                    backup.identity.firmwareLabel,
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.saved_backup_summary,
+                                    backup.imageFile.name,
+                                    backup.size,
+                                    backup.sha256.take(12),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.action_load_backup),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
