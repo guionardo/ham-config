@@ -56,7 +56,13 @@ class MainActivity : ComponentActivity() {
                     onConfirmWrite = viewModel::confirmWrite,
                     onCancelWriteConfirmation = viewModel::cancelWriteConfirmation,
                     onResolveDraftDecision = viewModel::resolveDraftDecision,
-                    onClearRecovery = viewModel::clearRecoveryWarning,
+                    onRetryDraftPersistence = viewModel::retryDraftPersistence,
+                    onDiscardUnresolvedDraftJournal = viewModel::discardUnresolvedDraftJournal,
+                    onRequestRecoveryWrite = viewModel::requestRecoveryWriteConfirmation,
+                    onRequestRecoveryAcknowledgment = viewModel::requestRecoveryAcknowledgment,
+                    onConfirmRecoveryWrite = viewModel::confirmRecoveryWrite,
+                    onConfirmRecoveryAcknowledgment = viewModel::confirmRecoveryAcknowledgment,
+                    onCancelRecoveryConfirmation = viewModel::cancelRecoveryConfirmation,
                     onImportCsv = {
                         importCsvLauncher.launch(
                             arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"),

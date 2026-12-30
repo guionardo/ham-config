@@ -214,6 +214,31 @@ class RadioBackupStoreTest {
     }
 
     @Test
+    fun `binding verification requires metadata file identity firmware model size checksum and path`() {
+        val directory = Files.createTempDirectory("ham-config-binding").toFile()
+        try {
+            val store = RadioBackupStore(directory)
+            val image = testImage(ByteArray(0x1948) { 0x22 })
+            store.save(image)
+            val entry = store.listSavedBackups().single()
+            val binding = entry.toSourceBinding()
+            assertEquals(entry.imageFile, store.verifySavedBackup(binding)?.imageFile)
+            assertEquals(null, store.verifySavedBackup(binding.copy(firmwareLabel = "WRONG")))
+            assertEquals(null, store.verifySavedBackup(binding.copy(baseType = "WRONG")))
+            assertEquals(null, store.verifySavedBackup(binding.copy(model = RadioModel.RETE_VIS_RT85)))
+            assertEquals(null, store.verifySavedBackup(binding.copy(size = 1)))
+            assertEquals(null, store.verifySavedBackup(binding.copy(sha256 = "wrong")))
+            assertEquals(null, store.verifySavedBackup(binding.copy(metadataFileName = "other.txt")))
+            assertEquals(null, store.verifySavedBackup(binding.copy(directoryPath = "/wrong")))
+            val metadata = entry.metadataFile.readText()
+            entry.metadataFile.writeText(metadata.replace("firmware=", "firmware=BROKEN"))
+            assertEquals(null, store.verifySavedBackup(binding))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `infers original firmware flag for older metadata without field`() {
         val directory = Files.createTempDirectory("ham-config-backups").toFile()
         try {

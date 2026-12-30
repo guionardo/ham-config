@@ -1,5 +1,6 @@
 package org.hamconfig.diagnostics
 
+import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.usb.UsbDeviceSummary
 
@@ -63,11 +64,38 @@ data class DraftDecisionPrompt(
 data class WriteConfirmation(
     val id: Long,
     val deviceId: Int,
-    val model: RadioModel,
-    val imageSha256: String,
-    val imageFileName: String,
-    val firmwareLabel: String,
+    val source: BackupSourceBinding,
     val sourceRevision: Long,
+)
+
+enum class RecoveryAction {
+    WRITE_KNOWN_GOOD,
+    ACKNOWLEDGE_EXTERNAL,
+}
+
+data class RecoveryRequirement(
+    val source: BackupSourceBinding? = null,
+    val sourceAvailable: Boolean = false,
+    val deviceId: Int? = null,
+    val markerValid: Boolean = true,
+)
+
+data class RecoveryConfirmation(
+    val id: Long,
+    val action: RecoveryAction,
+    val source: BackupSourceBinding,
+    val deviceId: Int?,
+)
+
+enum class DraftJournalIssueKind {
+    PENDING_STALE,
+    CORRUPT,
+    SOURCE_INVALID,
+}
+
+data class DraftJournalIssue(
+    val kind: DraftJournalIssueKind,
+    val message: String,
 )
 
 enum class LocalImageStatus {
@@ -175,9 +203,9 @@ object OperationalRules {
         if (confirmation == null) return WriteBlockReason.STALE_CONFIRMATION
         val deviceId = input.device?.deviceId
         val matches = confirmation.deviceId == deviceId &&
-            confirmation.model == input.selectedModel &&
-            confirmation.model == input.imageModel &&
-            confirmation.imageSha256 == input.imageSha256 &&
+            confirmation.source.model == input.selectedModel &&
+            confirmation.source.model == input.imageModel &&
+            confirmation.source.sha256 == input.imageSha256 &&
             confirmation.sourceRevision == input.sourceRevision
         return if (matches) null else WriteBlockReason.STALE_CONFIRMATION
     }
@@ -189,7 +217,7 @@ object OperationalRules {
         recoveryRequired: Boolean,
         recoverySourceFileName: String?,
     ): Boolean {
-        if (hasDraft && imageFileName == activeSourceFileName) return false
+        if (imageFileName == activeSourceFileName) return false
         if (recoveryRequired && imageFileName == recoverySourceFileName) return false
         return true
     }

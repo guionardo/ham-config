@@ -1,5 +1,6 @@
 package org.hamconfig.diagnostics
 
+import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.usb.UsbDeviceSummary
 import org.junit.Assert.assertEquals
@@ -64,11 +65,21 @@ class OperationalModelsTest {
             selectedModel = RadioModel.BAOFENG_UV5R, imageModel = RadioModel.BAOFENG_UV5R,
             imageSha256 = "abc", sourceRevision = 3, device = device(), portAvailable = true,
         )
-        val confirmation = WriteConfirmation(1, 5, RadioModel.BAOFENG_UV5R, "abc", "backup.img", "HN5RV011", 3)
+        val source = BackupSourceBinding(
+            model = RadioModel.BAOFENG_UV5R,
+            firmwareLabel = "HN5RV011",
+            baseType = "N5RV",
+            size = 6472,
+            sha256 = "abc",
+            imageFileName = "backup.img",
+            metadataFileName = "backup.txt",
+            directoryPath = "/backups",
+        )
+        val confirmation = WriteConfirmation(1, 5, source, 3)
         assertNull(OperationalRules.canExecuteWrite(confirmation, input))
         assertEquals(WriteBlockReason.STALE_CONFIRMATION, OperationalRules.canExecuteWrite(null, input))
         assertEquals(WriteBlockReason.STALE_CONFIRMATION, OperationalRules.canExecuteWrite(confirmation.copy(deviceId = 6), input))
-        assertEquals(WriteBlockReason.STALE_CONFIRMATION, OperationalRules.canExecuteWrite(confirmation.copy(imageSha256 = "new"), input))
+        assertEquals(WriteBlockReason.STALE_CONFIRMATION, OperationalRules.canExecuteWrite(confirmation.copy(source = source.copy(sha256 = "new")), input))
         assertEquals(WriteBlockReason.STALE_CONFIRMATION, OperationalRules.canExecuteWrite(confirmation.copy(sourceRevision = 4), input))
         assertEquals(WriteBlockReason.STALE_CONFIRMATION, OperationalRules.canExecuteWrite(confirmation, input.copy(device = device(id = 6))))
         assertEquals(WriteBlockReason.DIRTY_DRAFT, OperationalRules.canExecuteWrite(confirmation, input.copy(dirtyDraft = true)))
@@ -77,10 +88,10 @@ class OperationalModelsTest {
 
 
     @Test
-    fun `active draft and recovery source backups cannot be deleted`() {
+    fun `active image draft and recovery source backups cannot be deleted`() {
         assertFalse(OperationalRules.canDeleteBackup("draft.img", "draft.img", true, false, null))
         assertTrue(OperationalRules.canDeleteBackup("other.img", "draft.img", true, false, null))
-        assertTrue(OperationalRules.canDeleteBackup("draft.img", "draft.img", false, false, null))
+        assertFalse(OperationalRules.canDeleteBackup("active.img", "active.img", false, false, null))
         assertFalse(OperationalRules.canDeleteBackup("recovery.img", null, false, true, "recovery.img"))
         assertTrue(OperationalRules.canDeleteBackup("other.img", null, false, true, "recovery.img"))
     }

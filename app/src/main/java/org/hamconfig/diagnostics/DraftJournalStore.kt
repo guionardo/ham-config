@@ -11,6 +11,7 @@ import org.hamconfig.config.RadioConfigurationException
 import org.hamconfig.config.RadioConfigurationValidator
 import org.hamconfig.config.RadioSettingField
 import org.hamconfig.config.ToneMode
+import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioModel
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -38,15 +39,40 @@ data class DraftSnapshot(
     val configuration: RadioConfiguration,
 )
 
-class DraftJournalStore(private val directory: File) {
+fun DraftSource.toSourceBinding(): BackupSourceBinding = BackupSourceBinding(
+    model = model,
+    firmwareLabel = firmwareLabel,
+    baseType = baseType,
+    size = size,
+    sha256 = sha256,
+    imageFileName = imageFileName,
+    metadataFileName = metadataFileName,
+    directoryPath = directoryPath,
+)
+
+class DraftJournalStore(
+    private val directory: File,
+    private val replaceJournal: (File, File) -> Unit = { temporary, target ->
+        Files.move(
+            temporary.toPath(),
+            target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    },
+) {
     private val journalFile = File(directory, JOURNAL_FILE)
+    private val pendingFile = File(directory, PENDING_FILE)
 
     fun exists(): Boolean = journalFile.isFile
+
+    fun hasPending(): Boolean = pendingFile.isFile
 
     fun save(snapshot: DraftSnapshot) {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("Could not create draft journal directory.")
         }
+        markPending()
         val body = encodePayload(snapshot)
         val digest = sha256(body)
         val output = ByteArrayOutputStream()
@@ -58,17 +84,38 @@ class DraftJournalStore(private val directory: File) {
             stream.write(digest)
         }
         val temporary = File(directory, "$JOURNAL_FILE.tmp")
-        temporary.writeBytes(output.toByteArray())
         try {
+            temporary.writeBytes(output.toByteArray())
+            replaceJournal(temporary, journalFile)
+            clearPending()
+        } catch (error: Exception) {
+            temporary.delete()
+            throw IOException("Could not save draft journal: ${error.message}", error)
+        }
+    }
+
+    fun markPending() {
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IOException("Could not create draft journal directory.")
+        }
+        val temporary = File(directory, "$PENDING_FILE.tmp")
+        try {
+            temporary.writeText("pending\n")
             Files.move(
                 temporary.toPath(),
-                journalFile.toPath(),
+                pendingFile.toPath(),
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
             )
         } catch (error: Exception) {
             temporary.delete()
-            throw IOException("Could not save draft journal: ${error.message}", error)
+            throw IOException("Could not mark draft persistence pending: ${error.message}", error)
+        }
+    }
+
+    private fun clearPending() {
+        if (pendingFile.exists() && !pendingFile.delete()) {
+            throw IOException("Could not clear draft persistence marker.")
         }
     }
 
@@ -108,6 +155,9 @@ class DraftJournalStore(private val directory: File) {
     fun clear() {
         if (journalFile.exists() && !journalFile.delete()) {
             throw IOException("Could not remove the draft journal.")
+        }
+        if (pendingFile.exists() && !pendingFile.delete()) {
+            throw IOException("Could not clear draft persistence marker.")
         }
     }
 
@@ -281,6 +331,7 @@ class DraftJournalStore(private val directory: File) {
         private val MAGIC = "HCDRAFT1".toByteArray(Charsets.US_ASCII)
         private const val VERSION = 1
         private const val JOURNAL_FILE = "draft.bin"
+        private const val PENDING_FILE = "draft.pending"
         private const val MAX_STRING_BYTES = 4096
     }
 }
@@ -290,24 +341,59 @@ class WriteIntentStore(private val directory: File) {
 
     fun exists(): Boolean = intentFile.isFile
 
-    fun save(sourceSha256: String, imageFileName: String, model: RadioModel, deviceId: Int) {
+    fun save(
+        sourceSha256: String,
+        imageFileName: String,
+        model: RadioModel,
+        deviceId: Int,
+        metadataFileName: String? = null,
+        directoryPath: String? = null,
+        size: Int? = null,
+        firmwareLabel: String? = null,
+        baseType: String? = null,
+    ) {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("Could not create write recovery directory.")
         }
-        val content = listOf(
+        val lines = mutableListOf(
             "version=1",
             "sha256=$sourceSha256",
             "image=$imageFileName",
             "model=${model.id}",
             "device_id=$deviceId",
-        ).joinToString("\n", postfix = "\n")
+        )
+        metadataFileName?.let { lines += "metadata=$it" }
+        directoryPath?.let { lines += "directory=$it" }
+        size?.let { lines += "size=$it" }
+        firmwareLabel?.let { lines += "firmware=$it" }
+        baseType?.let { lines += "base_type=$it" }
+        val content = lines.joinToString("\n", postfix = "\n")
         val temp = File(directory, "intent.txt.tmp")
-        temp.writeText(content)
-        Files.move(
-            temp.toPath(),
-            intentFile.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING,
+        try {
+            temp.writeText(content)
+            Files.move(
+                temp.toPath(),
+                intentFile.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (error: Exception) {
+            temp.delete()
+            throw IOException("Could not save write recovery marker: ${error.message}", error)
+        }
+    }
+
+    fun save(source: BackupSourceBinding, deviceId: Int) {
+        save(
+            sourceSha256 = source.sha256,
+            imageFileName = source.imageFileName,
+            model = source.model,
+            deviceId = deviceId,
+            metadataFileName = source.metadataFileName,
+            directoryPath = source.directoryPath,
+            size = source.size,
+            firmwareLabel = source.firmwareLabel,
+            baseType = source.baseType,
         )
     }
 

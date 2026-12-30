@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.hamconfig.R
+import org.hamconfig.diagnostics.DraftJournalIssue
 import org.hamconfig.config.ChannelMode
 import org.hamconfig.config.ConfigSettingIds
 import org.hamconfig.config.ConfigValidationIssue
@@ -61,6 +62,10 @@ fun EditorActionsCard(
     dirty: Boolean,
     busy: Boolean,
     recoveredDraft: Boolean = false,
+    draftPersistenceError: String? = null,
+    draftJournalIssue: DraftJournalIssue? = null,
+    onRetryDraftSave: () -> Unit = {},
+    onDiscardUnresolvedJournal: () -> Unit = {},
     onImportCsv: () -> Unit,
     onExportCsv: () -> Unit,
     onApply: () -> Unit,
@@ -83,6 +88,32 @@ fun EditorActionsCard(
             if (recoveredDraft) {
                 Text(
                     text = stringResource(R.string.config_recovered_draft),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            draftJournalIssue?.let { issue ->
+                Text(
+                    text = stringResource(R.string.draft_journal_issue_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    text = issue.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            draftPersistenceError?.let { message ->
+                Text(
+                    text = stringResource(R.string.draft_safety_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    text = message,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     fontWeight = FontWeight.Medium,
@@ -120,6 +151,16 @@ fun EditorActionsCard(
                 }
                 OutlinedButton(onClick = onDiscard, enabled = dirty && !busy) {
                     Text(stringResource(R.string.action_discard_config))
+                }
+            }
+            if (draftPersistenceError != null) {
+                OutlinedButton(onClick = onRetryDraftSave, enabled = !busy) {
+                    Text(stringResource(R.string.action_retry_draft_save))
+                }
+            }
+            if (draftJournalIssue != null) {
+                OutlinedButton(onClick = onDiscardUnresolvedJournal, enabled = !busy) {
+                    Text(stringResource(R.string.action_discard_unresolved_journal))
                 }
             }
         }

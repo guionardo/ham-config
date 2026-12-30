@@ -13,10 +13,16 @@ import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.CableReadiness
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.diagnostics.DraftDecisionPrompt
+import org.hamconfig.diagnostics.DraftJournalIssue
+import org.hamconfig.diagnostics.DraftJournalIssueKind
 import org.hamconfig.diagnostics.LocalImageState
 import org.hamconfig.diagnostics.OperationPhase
 import org.hamconfig.diagnostics.OperationState
+import org.hamconfig.diagnostics.RecoveryAction
+import org.hamconfig.diagnostics.RecoveryConfirmation
+import org.hamconfig.diagnostics.RecoveryRequirement
 import org.hamconfig.diagnostics.StatusNotice
+import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.ui.DiagnosticScreen
 import org.hamconfig.ui.theme.HamConfigTheme
@@ -47,7 +53,13 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     onConfirmWrite = {},
                     onCancelWriteConfirmation = {},
                     onResolveDraftDecision = {},
-                    onClearRecovery = {},
+                    onRetryDraftPersistence = {},
+                    onDiscardUnresolvedDraftJournal = {},
+                    onRequestRecoveryWrite = {},
+                    onRequestRecoveryAcknowledgment = {},
+                    onConfirmRecoveryWrite = {},
+                    onConfirmRecoveryAcknowledgment = {},
+                    onCancelRecoveryConfirmation = {},
                     onImportCsv = {},
                     onExportCsv = {},
                     onApplyConfiguration = {},
@@ -109,15 +121,63 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                 ),
             )
             SCENARIO_WRITE_RECOVERY -> base.copy(
-                recoveryRequired = true,
-                operation = OperationState(
-                    phase = OperationPhase.RECOVERY_REQUIRED,
-                    message = getString(
-                        R.string.msg_write_failed_recovery,
-                        "Simulated read-back verification mismatch.",
-                    ),
-                    token = 1,
-                    error = true,
+                recovery = RecoveryRequirement(
+                    source = sampleBinding(),
+                    sourceAvailable = true,
+                    deviceId = SIMULATED_DEVICE_ID,
+                    markerValid = true,
+                ),
+            )
+            SCENARIO_RECOVERY_SOURCE_MISSING -> base.copy(
+                recovery = RecoveryRequirement(
+                    source = sampleBinding(),
+                    sourceAvailable = false,
+                    deviceId = SIMULATED_DEVICE_ID,
+                    markerValid = true,
+                ),
+            )
+            SCENARIO_RECOVERY_WRITE_CONFIRM -> base.copy(
+                recovery = RecoveryRequirement(
+                    source = sampleBinding(),
+                    sourceAvailable = true,
+                    deviceId = SIMULATED_DEVICE_ID,
+                    markerValid = true,
+                ),
+                recoveryConfirmation = RecoveryConfirmation(
+                    id = 2,
+                    action = RecoveryAction.WRITE_KNOWN_GOOD,
+                    source = sampleBinding(),
+                    deviceId = SIMULATED_DEVICE_ID,
+                ),
+            )
+            SCENARIO_RECOVERY_EXTERNAL_CONFIRM -> base.copy(
+                recovery = RecoveryRequirement(
+                    source = sampleBinding(),
+                    sourceAvailable = true,
+                    deviceId = SIMULATED_DEVICE_ID,
+                    markerValid = true,
+                ),
+                recoveryConfirmation = RecoveryConfirmation(
+                    id = 3,
+                    action = RecoveryAction.ACKNOWLEDGE_EXTERNAL,
+                    source = sampleBinding(),
+                    deviceId = null,
+                ),
+            )
+            SCENARIO_DRAFT_PERSIST_FAILED -> base.copy(
+                configDirty = true,
+                localImage = base.localImage.copy(hasDraft = true),
+                draftPersistenceError = getString(
+                    R.string.msg_draft_persist_failed,
+                    "Simulated private storage failure.",
+                ),
+            )
+            SCENARIO_DRAFT_UNRECOVERABLE -> base.copy(
+                configDirty = true,
+                localImage = base.localImage.copy(hasDraft = true, recoveredDraft = true),
+                draftRecoveryIssue = DraftJournalIssue(
+                    DraftJournalIssueKind.CORRUPT,
+                    getString(R.string.msg_draft_recovery_failed),
                 ),
             )
             SCENARIO_READ_FAILED -> base.copy(
@@ -147,16 +207,7 @@ class DiagnosticSimulationActivity : ComponentActivity() {
 
     private fun sampleBase(): DiagnosticUiState {
         val model = RadioModel.BAOFENG_UV5R
-        val summary = BackupSummary(
-            modelName = model.displayName,
-            firmwareLabel = "HN5RV011",
-            baseType = "N5RV",
-            size = 6472,
-            sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            imageFileName = "uv5r-simulated.img",
-            metadataFileName = "uv5r-simulated.txt",
-            directoryPath = "/simulated",
-        )
+        val summary = sampleSummary()
         val configuration = RadioConfiguration(
             model = model,
             capabilities = RadioCapabilitiesCatalog.forModel(model),
@@ -189,6 +240,35 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         )
     }
 
+    private fun sampleSummary(): BackupSummary {
+        val model = RadioModel.BAOFENG_UV5R
+        return BackupSummary(
+            model = model,
+            modelName = model.displayName,
+            firmwareLabel = "HN5RV011",
+            baseType = "N5RV",
+            size = 6472,
+            sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            imageFileName = "uv5r-simulated.img",
+            metadataFileName = "uv5r-simulated.txt",
+            directoryPath = "/simulated",
+        )
+    }
+
+    private fun sampleBinding(): BackupSourceBinding {
+        val summary = sampleSummary()
+        return BackupSourceBinding(
+            model = summary.model,
+            firmwareLabel = summary.firmwareLabel,
+            baseType = summary.baseType,
+            size = summary.size,
+            sha256 = summary.sha256,
+            imageFileName = summary.imageFileName,
+            metadataFileName = summary.metadataFileName,
+            directoryPath = summary.directoryPath,
+        )
+    }
+
     private fun sampleDevice(permission: Boolean): UsbDeviceSummary = UsbDeviceSummary(
         deviceId = SIMULATED_DEVICE_ID,
         vendorId = 0x1a86,
@@ -213,6 +293,11 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         private const val SCENARIO_DRAFT_GUARD = "draft-guard"
         private const val SCENARIO_WRITE_PROGRESS = "write-progress"
         private const val SCENARIO_WRITE_RECOVERY = "write-recovery"
+        private const val SCENARIO_RECOVERY_SOURCE_MISSING = "recovery-source-missing"
+        private const val SCENARIO_RECOVERY_WRITE_CONFIRM = "recovery-write-confirm"
+        private const val SCENARIO_RECOVERY_EXTERNAL_CONFIRM = "recovery-external-confirm"
+        private const val SCENARIO_DRAFT_PERSIST_FAILED = "draft-persist-failed"
+        private const val SCENARIO_DRAFT_UNRECOVERABLE = "draft-unrecoverable"
         private const val SCENARIO_READ_FAILED = "read-failed"
         private const val SCENARIO_WRITE_VERIFIED = "write-verified"
     }

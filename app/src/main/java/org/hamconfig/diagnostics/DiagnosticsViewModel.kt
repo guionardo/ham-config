@@ -38,6 +38,7 @@ import org.hamconfig.config.RadioConfiguration
 import org.hamconfig.config.RadioConfigurationCodecs
 import org.hamconfig.config.RadioConfigurationException
 import org.hamconfig.config.RadioConfigurationValidator
+import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioBackupStore
 import org.hamconfig.radio.RadioDriver
 import org.hamconfig.radio.RadioException
@@ -59,6 +60,7 @@ import java.io.IOException
 import kotlin.coroutines.resume
 
 data class BackupSummary(
+    val model: RadioModel,
     val modelName: String,
     val firmwareLabel: String,
     val baseType: String,
@@ -67,7 +69,18 @@ data class BackupSummary(
     val imageFileName: String,
     val metadataFileName: String,
     val directoryPath: String,
-)
+) {
+    fun toSourceBinding(): BackupSourceBinding = BackupSourceBinding(
+        model = model,
+        firmwareLabel = firmwareLabel,
+        baseType = baseType,
+        size = size,
+        sha256 = sha256,
+        imageFileName = imageFileName,
+        metadataFileName = metadataFileName,
+        directoryPath = directoryPath,
+    )
+}
 
 data class OperationProgress(
     val label: String,
@@ -89,7 +102,10 @@ data class DiagnosticUiState(
     val localImage: LocalImageState = LocalImageState(),
     val draftPrompt: DraftDecisionPrompt? = null,
     val writeConfirmation: WriteConfirmation? = null,
-    val recoveryRequired: Boolean = false,
+    val recovery: RecoveryRequirement? = null,
+    val recoveryConfirmation: RecoveryConfirmation? = null,
+    val draftPersistenceError: String? = null,
+    val draftRecoveryIssue: DraftJournalIssue? = null,
     val gridLocator: String? = null,
     val locating: Boolean = false,
     val locationPermissionGranted: Boolean = false,
@@ -97,6 +113,9 @@ data class DiagnosticUiState(
 ) {
     val selectedDevice: UsbDeviceSummary?
         get() = devices.firstOrNull { it.deviceId == selectedDeviceId }
+
+    val recoveryRequired: Boolean
+        get() = recovery != null
 
     val busy: Boolean
         get() = operation.isBusy
@@ -158,6 +177,15 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     private val writeIntentStore by lazy {
         WriteIntentStore(File(app.filesDir, WRITE_RECOVERY_DIRECTORY))
     }
+    private val draftJournalCoordinator by lazy {
+        DraftJournalCoordinator(draftJournalStore, backupStore)
+    }
+    private val writeOrchestrator by lazy {
+        WriteOrchestrator(backupStore, writeIntentStore, drivers)
+    }
+    private val recoveryCoordinator by lazy {
+        RecoveryCoordinator(backupStore, writeIntentStore, writeOrchestrator)
+    }
 
     private val stateLock = Any()
     private var lastReadImage: RadioImage? = null
@@ -204,65 +232,53 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             PackageManager.PERMISSION_GRANTED
 
     private fun restoreWriteRecoveryState() {
-        if (!writeIntentStore.exists()) return
-        val token = ++operationCounter
-        _uiState.update { state ->
-            state.copy(
-                operation = OperationState(
-                    phase = OperationPhase.RECOVERY_REQUIRED,
-                    message = app.getString(R.string.msg_write_recovery_required),
-                    token = token,
-                    error = true,
-                ),
-                recoveryRequired = true,
-            )
-        }
+        val requirement = recoveryCoordinator.loadRequirement() ?: return
+        _uiState.update { state -> state.copy(recovery = requirement) }
     }
 
     private fun restoreDraftJournal() {
-        if (!draftJournalStore.exists()) return
-        val snapshot = runCatching { draftJournalStore.load() }.getOrNull()
-        if (snapshot == null) {
-            setNotice(app.getString(R.string.msg_draft_recovery_failed), isError = true)
-            return
-        }
-        val entry = backupStore.verifySavedBackup(
-            imageFileName = snapshot.source.imageFileName,
-            expectedSha256 = snapshot.source.sha256,
-            expectedModel = snapshot.source.model,
-            expectedSize = snapshot.source.size,
-        )
-        if (entry == null) {
-            setNotice(app.getString(R.string.msg_draft_recovery_source_invalid), isError = true)
-            return
-        }
-        val image = runCatching { backupStore.loadSavedBackup(entry) }.getOrNull()
-        if (image == null) {
-            setNotice(app.getString(R.string.msg_draft_recovery_source_invalid), isError = true)
-            return
-        }
-        lastReadImage = image
-        val summary = entry.toSummary()
-        _uiState.update { state ->
-            state.copy(
-                lastBackup = summary,
-                configuration = snapshot.configuration,
-                configDirty = true,
-                localImage = LocalImageState(
-                    hasSource = true,
-                    hasDraft = true,
-                    recoveredDraft = true,
-                    sourceRevision = 1L,
-                    sourceModel = image.model,
-                    sourceSha256 = summary.sha256,
-                    sourceFileName = summary.imageFileName,
-                ),
-                notice = StatusNotice(app.getString(R.string.msg_draft_recovered)),
-            )
+        when (val outcome = draftJournalCoordinator.restore()) {
+            DraftRestoreOutcome.Empty -> Unit
+            is DraftRestoreOutcome.Restored -> {
+                lastReadImage = outcome.image
+                val summary = outcome.entry.toSummary()
+                _uiState.update { state ->
+                    state.copy(
+                        lastBackup = summary,
+                        configuration = outcome.snapshot.configuration,
+                        configDirty = true,
+                        localImage = LocalImageState(
+                            hasSource = true,
+                            hasDraft = true,
+                            recoveredDraft = true,
+                            sourceRevision = 1L,
+                            sourceModel = outcome.image.model,
+                            sourceSha256 = summary.sha256,
+                            sourceFileName = summary.imageFileName,
+                        ),
+                        notice = StatusNotice(app.getString(R.string.msg_draft_recovered)),
+                        draftRecoveryIssue = null,
+                        draftPersistenceError = null,
+                    )
+                }
+            }
+            is DraftRestoreOutcome.Unrecoverable -> {
+                val message = when (outcome.kind) {
+                    DraftJournalIssueKind.PENDING_STALE -> app.getString(R.string.msg_draft_recovery_pending)
+                    DraftJournalIssueKind.CORRUPT -> app.getString(R.string.msg_draft_recovery_failed)
+                    DraftJournalIssueKind.SOURCE_INVALID -> app.getString(R.string.msg_draft_recovery_source_invalid)
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        draftRecoveryIssue = DraftJournalIssue(outcome.kind, message),
+                    )
+                }
+            }
         }
     }
 
     private fun StoredBackup.toSummary(): BackupSummary = BackupSummary(
+        model = identity.model,
         modelName = identity.model.displayName,
         firmwareLabel = identity.firmwareLabel,
         baseType = identity.baseType,
@@ -287,6 +303,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 notice = null,
                 draftPrompt = null,
                 writeConfirmation = null,
+                recoveryConfirmation = null,
             )
         }
         token
@@ -333,38 +350,38 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(writeConfirmation = null) }
     }
 
-    private fun clearDraftJournal(): Boolean = try {
-        draftJournalStore.clear()
-        true
-    } catch (error: Exception) {
-        setNotice(
-            app.getString(
-                R.string.msg_draft_clear_failed,
-                error.message ?: error.javaClass.simpleName,
-            ),
-            isError = true,
-        )
-        false
-    }
-
     private fun clearDraftJournalForOperation(token: Long): Boolean {
-        val error = runCatching { draftJournalStore.clear() }.exceptionOrNull() ?: return true
+        val error = draftJournalCoordinator.clearForReplacement().exceptionOrNull() ?: return true
         val message = app.getString(
             R.string.msg_draft_clear_failed,
             error.message ?: error.javaClass.simpleName,
         )
-        updateOperation(token) { current ->
-            OperationTransitions.failed(current, token, message)
+        _uiState.update { state ->
+            if (state.operation.token != token) state else state.copy(
+                operation = OperationTransitions.failed(state.operation, token, message),
+                draftPersistenceError = if (state.draftRecoveryIssue == null) message else state.draftPersistenceError,
+            )
         }
         return false
     }
 
-    private fun persistDraftSnapshot() {
+    private fun ensureDraftJournalWritable(): Boolean {
+        if (_uiState.value.draftRecoveryIssue != null || draftJournalCoordinator.hasUnresolvedIssue()) {
+            setNotice(app.getString(R.string.msg_draft_journal_unresolved_action_blocked), isError = true)
+            return false
+        }
+        return true
+    }
+
+    private fun persistDraftSnapshot(): Boolean {
         val state = _uiState.value
-        val configuration = state.configuration ?: return
-        val summary = state.lastBackup ?: return
+        val configuration = state.configuration ?: return false
+        val summary = state.lastBackup ?: return false
+        if (state.draftRecoveryIssue != null || draftJournalCoordinator.hasUnresolvedIssue()) {
+            return false
+        }
         val source = DraftSource(
-            model = configuration.model,
+            model = summary.model,
             firmwareLabel = summary.firmwareLabel,
             baseType = summary.baseType,
             size = summary.size,
@@ -373,14 +390,57 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             metadataFileName = summary.metadataFileName,
             directoryPath = summary.directoryPath,
         )
-        runCatching {
-            draftJournalStore.save(DraftSnapshot(source, configuration))
-        }.onFailure { error ->
-            setNotice(
-                app.getString(R.string.msg_draft_persist_failed, error.message ?: error.javaClass.simpleName),
-                isError = true,
-            )
+        return draftJournalCoordinator.persist(DraftSnapshot(source, configuration)).fold(
+            onSuccess = {
+                _uiState.update { it.copy(draftPersistenceError = null) }
+                true
+            },
+            onFailure = { error ->
+                _uiState.update {
+                    it.copy(
+                        draftPersistenceError = app.getString(
+                            R.string.msg_draft_persist_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                    )
+                }
+                false
+            },
+        )
+    }
+
+    fun retryDraftPersistence() {
+        if (_uiState.value.operation.isBusy) return
+        if (_uiState.value.draftRecoveryIssue != null) return
+        val state = _uiState.value
+        if (state.configuration == null || !state.configDirty) return
+        if (persistDraftSnapshot()) {
+            setNotice(app.getString(R.string.msg_draft_persisted_retry), isError = false)
         }
+    }
+
+    fun discardUnresolvedDraftJournal() {
+        if (_uiState.value.operation.isBusy) return
+        draftJournalCoordinator.discardUnresolvedJournal().fold(
+            onSuccess = {
+                _uiState.update {
+                    it.copy(
+                        draftRecoveryIssue = null,
+                        draftPersistenceError = null,
+                        notice = StatusNotice(app.getString(R.string.msg_draft_journal_discarded)),
+                    )
+                }
+            },
+            onFailure = { error ->
+                setNotice(
+                    app.getString(
+                        R.string.msg_draft_clear_failed,
+                        error.message ?: error.javaClass.simpleName,
+                    ),
+                    isError = true,
+                )
+            },
+        )
     }
 
     private fun promptIfDirty(action: PendingDraftAction, description: String): Boolean {
@@ -406,21 +466,21 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             DraftDecision.CANCEL -> setNotice(app.getString(R.string.msg_draft_kept), isError = false)
             DraftDecision.DISCARD_AND_CONTINUE -> {
                 if (DraftDecisionRules.shouldContinue(decision, saveSucceeded = null)) {
-                    action?.let { executePendingDraftAction(it) }
+                    action?.let { executePendingDraftAction(it, decision) }
                 }
             }
             DraftDecision.SAVE_DRAFT -> {
                 viewModelScope.launch {
                     val saved = saveDraftOperation()
                     if (DraftDecisionRules.shouldContinue(decision, saveSucceeded = saved)) {
-                        action?.let { executePendingDraftAction(it) }
+                        action?.let { executePendingDraftAction(it, decision) }
                     }
                 }
             }
         }
     }
 
-    private fun executePendingDraftAction(action: PendingDraftAction) {
+    private fun executePendingDraftAction(action: PendingDraftAction, decision: DraftDecision? = null) {
         when (action) {
             is PendingDraftAction.ReadRadio -> {
                 _uiState.update { it.copy(selectedDeviceId = action.deviceId, selectedRadioModel = action.model) }
@@ -428,7 +488,39 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 executeReadRadio(action.deviceId, action.model)
             }
             is PendingDraftAction.OpenBackup -> executeLoadSavedBackup(action.backup)
-            is PendingDraftAction.ImportCsv -> executeImportCsv(action.uri)
+            is PendingDraftAction.ImportCsv -> {
+                val state = _uiState.value
+                val current = state.configuration ?: return
+                val source = if (decision == DraftDecision.DISCARD_AND_CONTINUE) {
+                    val image = lastReadImage ?: run {
+                        setNotice(app.getString(R.string.msg_csv_import_failed, "Source image unavailable."), isError = true)
+                        return
+                    }
+                    runCatching { RadioConfigurationCodecs.forModel(image.model).decode(image) }.getOrNull()
+                        ?: run {
+                            setNotice(
+                                app.getString(R.string.msg_csv_import_failed, "Source configuration could not be decoded."),
+                                isError = true,
+                            )
+                            return
+                        }
+                } else {
+                    null
+                }
+                val base = runCatching {
+                    CsvImportPlanner.baseConfigurationForDecision(decision, current, source)
+                }.getOrElse { error ->
+                    setNotice(
+                        app.getString(
+                            R.string.msg_csv_import_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        isError = true,
+                    )
+                    return
+                }
+                executeImportCsv(action.uri, base)
+            }
         }
     }
 
@@ -749,6 +841,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun readRadioAndSaveBackup() {
         val device = selectedDeviceReadyForTransport() ?: return
         if (_uiState.value.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         val model = _uiState.value.selectedRadioModel
         val description = app.getString(R.string.draft_prompt_read)
         if (promptIfDirty(PendingDraftAction.ReadRadio(device.deviceId, model), description)) return
@@ -756,6 +849,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun executeReadRadio(deviceId: Int, model: RadioModel) {
+        if (!ensureDraftJournalWritable()) return
         val device = _uiState.value.devices.firstOrNull { it.deviceId == deviceId }
             ?: run {
                 setNotice(app.getString(R.string.msg_no_device_selected), isError = true)
@@ -785,6 +879,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     ReadOutcome(
                         image = image,
                         summary = BackupSummary(
+                            model = image.model,
                             modelName = image.identity.model.displayName,
                             firmwareLabel = image.identity.firmwareLabel,
                             baseType = image.identity.baseType,
@@ -804,29 +899,22 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 lastReadImage = outcome.image
                 val revision = _uiState.value.localImage.sourceRevision + 1L
+                val successNotice = app.getString(
+                    R.string.msg_radio_read_ok,
+                    outcome.summary.modelName,
+                    outcome.summary.firmwareLabel,
+                    outcome.summary.size,
+                    outcome.summary.sha256,
+                )
                 _uiState.update { state ->
-                    if (state.operation.token != token) state else state.copy(
-                        operation = OperationState(),
-                        notice = StatusNotice(
-                            app.getString(
-                                R.string.msg_radio_read_ok,
-                                outcome.summary.modelName,
-                                outcome.summary.firmwareLabel,
-                                outcome.summary.size,
-                                outcome.summary.sha256,
-                            ),
-                        ),
-                        lastBackup = outcome.summary,
+                    DiagnosticStateTransitions.sourceLoaded(
+                        state = state,
+                        token = token,
+                        image = outcome.image,
+                        summary = outcome.summary,
                         configuration = outcome.configuration,
-                        configDirty = false,
-                        localImage = LocalImageState(
-                            hasSource = true,
-                            sourceRevision = revision,
-                            sourceModel = outcome.image.model,
-                            sourceSha256 = outcome.summary.sha256,
-                            sourceFileName = outcome.summary.imageFileName,
-                        ),
-                        writeConfirmation = null,
+                        revision = revision,
+                        notice = successNotice,
                     )
                 }
                 refreshSavedBackups()
@@ -847,6 +935,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     fun requestWriteConfirmation() {
         val state = _uiState.value
+        if (state.recovery != null) {
+            setNotice(writeBlockMessage(WriteBlockReason.RECOVERY_REQUIRED), isError = true)
+            return
+        }
         val reason = OperationalRules.canRequestWrite(writeEligibility(state))
         if (reason != null) {
             setNotice(writeBlockMessage(reason), isError = true)
@@ -860,12 +952,10 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 writeConfirmation = WriteConfirmation(
                     id = id,
                     deviceId = device.deviceId,
-                    model = state.selectedRadioModel,
-                    imageSha256 = summary.sha256,
-                    imageFileName = summary.imageFileName,
-                    firmwareLabel = summary.firmwareLabel,
+                    source = summary.toSourceBinding(),
                     sourceRevision = state.localImage.sourceRevision,
                 ),
+                recoveryConfirmation = null,
                 notice = null,
             )
         }
@@ -883,18 +973,16 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             setNotice(app.getString(R.string.msg_write_confirmation_stale), isError = true)
             return
         }
-        val image = lastReadImage
         val reason = OperationalRules.canExecuteWrite(confirmation, writeEligibility(state))
-        if (image == null || reason != null) {
+        if (reason != null || lastReadImage == null) {
             clearWriteConfirmation()
             setNotice(
-                if (image == null) app.getString(R.string.msg_write_no_backup)
+                if (lastReadImage == null) app.getString(R.string.msg_write_no_backup)
                 else writeBlockMessage(reason ?: WriteBlockReason.STALE_CONFIRMATION),
                 isError = true,
             )
             return
         }
-        val driver = driverFor(image.model)
         val token = beginOperation(
             OperationPhase.PREPARING_WRITE,
             app.getString(R.string.msg_write_preparing),
@@ -910,153 +998,415 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 return@launch
             }
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        if (image.sha256 != confirmation.imageSha256) {
-                            throw RadioException(writeBlockMessage(WriteBlockReason.STALE_CONFIRMATION))
-                        }
-                        val transportReason = OperationalRules.canExecuteWrite(
-                            confirmation,
-                            writeEligibility(_uiState.value, treatOperationAsIdle = true),
-                        )
-                        if (transportReason != null) {
-                            throw RadioException(writeBlockMessage(transportReason))
-                        }
-                        val port = deviceLister.findPort(confirmation.deviceId)
-                            ?: throw IOException(app.getString(R.string.msg_no_port))
-                        if (!usbManager.hasPermission(port.device)) {
-                            throw IOException(app.getString(R.string.msg_permission_needed))
-                        }
-                        writeIntentStore.save(
-                            sourceSha256 = confirmation.imageSha256,
-                            imageFileName = confirmation.imageFileName,
-                            model = confirmation.model,
-                            deviceId = confirmation.deviceId,
-                        )
-                        val verified = driver.write(
-                            transport = UsbSerialTransport(port, usbManager, driver.baudRate),
-                            image = image,
-                        ) { progress ->
-                            val operationProgress = progress.toOperationProgress()
-                            updateOperation(token) { current ->
-                                OperationTransitions.progress(
-                                    current = current,
-                                    token = token,
-                                    phase = operationProgress.phase,
-                                    message = operationProgress.label,
-                                    completedBlocks = operationProgress.completedBlocks,
-                                    totalBlocks = operationProgress.totalBlocks,
-                                )
+            runWriteJob(
+                token = token,
+                fallbackRecovery = null,
+                execute = { onProgress ->
+                    writeOrchestrator.executeWrite(
+                        expected = confirmation.source,
+                        deviceId = confirmation.deviceId,
+                        preflight = {
+                            val current = _uiState.value
+                            if (current.recovery != null) {
+                                throw RadioException(writeBlockMessage(WriteBlockReason.RECOVERY_REQUIRED))
                             }
-                        }
-                        if (!verified.bytes.contentEquals(image.bytes)) {
-                            throw RadioException(
-                                "Read-back image did not match the source backup. " +
-                                    "Restore the known-good backup before relying on the radio.",
+                            val reasonNow = OperationalRules.canExecuteWrite(
+                                confirmation,
+                                writeEligibility(current, treatOperationAsIdle = true),
                             )
-                        }
-                        writeIntentStore.clear()
-                        verified
-                    }
-                }
-                result.onSuccess { verified ->
-                    _uiState.update { state ->
-                        if (state.operation.token != token) state else state.copy(
-                            operation = OperationTransitions.verified(
-                                state.operation,
-                                token,
-                                app.getString(
-                                    R.string.msg_write_verified,
-                                    verified.identity.model.displayName,
-                                    verified.identity.firmwareLabel,
-                                    verified.size,
-                                    verified.sha256,
-                                ),
-                            ),
-                            recoveryRequired = false,
-                            notice = null,
-                        )
-                    }
-                }.onFailure { error ->
-                    if (error is CancellationException) throw error
-                    val mayHaveWritten = writeIntentStore.exists()
-                    _uiState.update { state ->
-                        if (state.operation.token != token) state else state.copy(
-                            operation = OperationTransitions.failed(
-                                state.operation,
-                                token,
-                                app.getString(
-                                    if (mayHaveWritten) {
-                                        R.string.msg_write_failed_recovery
-                                    } else {
-                                        R.string.msg_write_failed_keep_original
-                                    },
-                                    error.message ?: error.javaClass.simpleName,
-                                ),
-                                recoveryRequired = mayHaveWritten,
-                            ),
-                            recoveryRequired = mayHaveWritten,
-                            notice = null,
-                        )
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                val mayHaveWritten = writeIntentStore.exists()
-                _uiState.update { state ->
-                    state.copy(
-                        operation = OperationTransitions.failed(
-                            state.operation,
-                            token,
-                            if (mayHaveWritten) {
-                                app.getString(R.string.msg_write_recovery_required)
-                            } else {
-                                app.getString(R.string.msg_write_failed_keep_original, "cancelled")
-                            },
-                            recoveryRequired = mayHaveWritten,
-                        ),
-                        recoveryRequired = mayHaveWritten,
+                            if (reasonNow != null) {
+                                throw RadioException(writeBlockMessage(reasonNow))
+                            }
+                            if (current.lastBackup?.toSourceBinding() != confirmation.source) {
+                                throw RadioException(writeBlockMessage(WriteBlockReason.STALE_CONFIRMATION))
+                            }
+                        },
+                        prepareTransport = { _, baudRate ->
+                            prepareWriteTransport(confirmation.deviceId, baudRate)
+                        },
+                        onProgress = onProgress,
                     )
-                }
-                throw cancelled
-            }
+                },
+                onSuccess = { verified, operation ->
+                    operation.copy(
+                        operation = OperationTransitions.verified(
+                            operation.operation,
+                            token,
+                            app.getString(
+                                R.string.msg_write_verified,
+                                verified.identity.model.displayName,
+                                verified.identity.firmwareLabel,
+                                verified.size,
+                                verified.sha256,
+                            ),
+                        ),
+                        recovery = null,
+                        recoveryConfirmation = null,
+                        writeConfirmation = null,
+                        notice = null,
+                    )
+                },
+            )
         }
     }
 
-    fun clearRecoveryWarning() {
-        if (_uiState.value.operation.isBusy) return
-        if (lastReadImage == null) {
-            setNotice(app.getString(R.string.msg_recovery_source_required), isError = true)
+    fun requestRecoveryWriteConfirmation() {
+        val state = _uiState.value
+        if (state.operation.isBusy) {
+            setNotice(app.getString(R.string.msg_operation_in_progress), isError = true)
             return
         }
-        runCatching { writeIntentStore.clear() }.onFailure { error ->
-            setNotice(
-                app.getString(
-                    R.string.msg_recovery_clear_failed,
-                    error.message ?: error.javaClass.simpleName,
+        val requirement = state.recovery ?: return
+        if (state.configDirty) {
+            setNotice(writeBlockMessage(WriteBlockReason.DIRTY_DRAFT), isError = true)
+            return
+        }
+        if (!requirement.markerValid || requirement.source == null) {
+            setNotice(app.getString(R.string.msg_recovery_write_unavailable), isError = true)
+            return
+        }
+        val validated = recoveryCoordinator.validateKnownGoodSource(requirement.source)
+        if (validated == null) {
+            _uiState.update {
+                it.copy(
+                    recovery = requirement.copy(sourceAvailable = false),
+                    notice = StatusNotice(app.getString(R.string.msg_recovery_source_required), error = true),
+                )
+            }
+            return
+        }
+        val device = selectedDeviceReadyForTransport() ?: return
+        if (_uiState.value.selectedRadioModel != validated.model) {
+            setNotice(writeBlockMessage(WriteBlockReason.MODEL_MISMATCH), isError = true)
+            return
+        }
+        val id = ++confirmationCounter
+        _uiState.update {
+            it.copy(
+                recoveryConfirmation = RecoveryConfirmation(
+                    id = id,
+                    action = RecoveryAction.WRITE_KNOWN_GOOD,
+                    source = validated,
+                    deviceId = device.deviceId,
                 ),
+                writeConfirmation = null,
+                notice = null,
+            )
+        }
+    }
+
+    fun requestRecoveryAcknowledgment() {
+        val state = _uiState.value
+        if (state.operation.isBusy) {
+            setNotice(app.getString(R.string.msg_operation_in_progress), isError = true)
+            return
+        }
+        val requirement = state.recovery ?: return
+        val currentSource = if (lastReadImage != null) state.lastBackup?.toSourceBinding() else null
+        val validated = runCatching {
+            recoveryCoordinator.validateExternalAcknowledgementSource(
+                requirement = requirement,
+                currentSource = currentSource,
+                currentDraftDirty = state.configDirty,
+            )
+        }.getOrElse { error ->
+            setNotice(
+                error.message ?: app.getString(R.string.msg_recovery_source_required),
                 isError = true,
             )
             return
         }
+        val id = ++confirmationCounter
+        _uiState.update {
+            it.copy(
+                recoveryConfirmation = RecoveryConfirmation(
+                    id = id,
+                    action = RecoveryAction.ACKNOWLEDGE_EXTERNAL,
+                    source = validated,
+                    deviceId = null,
+                ),
+                writeConfirmation = null,
+                notice = null,
+            )
+        }
+    }
+
+    fun cancelRecoveryConfirmation() {
+        if (_uiState.value.operation.isBusy) return
+        _uiState.update { it.copy(recoveryConfirmation = null) }
+    }
+
+    fun confirmRecoveryWrite(confirmationId: Long) {
+        val state = _uiState.value
+        if (state.operation.isBusy) return
+        val confirmation = state.recoveryConfirmation?.takeIf {
+            it.id == confirmationId && it.action == RecoveryAction.WRITE_KNOWN_GOOD
+        } ?: run {
+            setNotice(app.getString(R.string.msg_recovery_confirmation_stale), isError = true)
+            return
+        }
+        val requirement = state.recovery ?: run {
+            setNotice(app.getString(R.string.msg_recovery_confirmation_stale), isError = true)
+            return
+        }
+        val blockMessage = recoveryWriteBlockMessage(requirement, confirmation, state)
+        if (blockMessage != null) {
+            setNotice(blockMessage, isError = true)
+            return
+        }
+        val deviceId = confirmation.deviceId ?: run {
+            setNotice(app.getString(R.string.msg_recovery_confirmation_stale), isError = true)
+            return
+        }
+        val token = beginOperation(
+            OperationPhase.PREPARING_WRITE,
+            app.getString(R.string.msg_recovery_write_preparing),
+        ) ?: return
+        viewModelScope.launch {
+            val freshBlock = recoveryWriteBlockMessage(requirement, confirmation, _uiState.value)
+            if (freshBlock != null) {
+                updateOperation(token) {
+                    OperationTransitions.failed(it, token, freshBlock)
+                }
+                return@launch
+            }
+            runWriteJob(
+                token = token,
+                fallbackRecovery = requirement,
+                execute = { onProgress ->
+                    recoveryCoordinator.executeRecoveryWrite(
+                        requirement = requirement,
+                        confirmation = confirmation,
+                        deviceId = deviceId,
+                        preflight = {
+                            val current = _uiState.value
+                            val reason = recoveryWriteBlockMessage(requirement, confirmation, current)
+                            if (reason != null) throw RadioException(reason)
+                        },
+                        prepareTransport = { _, baudRate ->
+                            prepareWriteTransport(deviceId, baudRate)
+                        },
+                        onProgress = onProgress,
+                    )
+                },
+                onSuccess = { verified, operation ->
+                    operation.copy(
+                        operation = OperationTransitions.verified(
+                            operation.operation,
+                            token,
+                            app.getString(
+                                R.string.msg_write_verified,
+                                verified.identity.model.displayName,
+                                verified.identity.firmwareLabel,
+                                verified.size,
+                                verified.sha256,
+                            ),
+                        ),
+                        recovery = null,
+                        recoveryConfirmation = null,
+                        writeConfirmation = null,
+                        notice = StatusNotice(app.getString(R.string.msg_recovery_cleared)),
+                    )
+                },
+            )
+        }
+    }
+
+    fun confirmRecoveryAcknowledgment(confirmationId: Long) {
+        val state = _uiState.value
+        if (state.operation.isBusy) return
+        val confirmation = state.recoveryConfirmation?.takeIf {
+            it.id == confirmationId && it.action == RecoveryAction.ACKNOWLEDGE_EXTERNAL
+        } ?: run {
+            setNotice(app.getString(R.string.msg_recovery_confirmation_stale), isError = true)
+            return
+        }
+        val requirement = state.recovery ?: run {
+            setNotice(app.getString(R.string.msg_recovery_confirmation_stale), isError = true)
+            return
+        }
+        val currentSource = if (lastReadImage != null) state.lastBackup?.toSourceBinding() else null
+        val result = runCatching {
+            recoveryCoordinator.acknowledgeExternal(
+                requirement = requirement,
+                confirmation = confirmation,
+                currentSource = currentSource,
+                currentDraftDirty = state.configDirty,
+            )
+        }
+        result.onSuccess {
+            _uiState.update { current ->
+                current.copy(
+                    recovery = null,
+                    recoveryConfirmation = null,
+                    operation = OperationState(),
+                    writeConfirmation = null,
+                    notice = StatusNotice(app.getString(R.string.msg_recovery_cleared)),
+                )
+            }
+        }.onFailure { error ->
+            _uiState.update { current ->
+                current.copy(
+                    recovery = recoveryCoordinator.loadRequirement() ?: requirement,
+                    recoveryConfirmation = null,
+                    notice = StatusNotice(
+                        app.getString(
+                            R.string.msg_recovery_clear_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                        error = true,
+                    ),
+                )
+            }
+        }
+    }
+
+    private suspend fun runWriteJob(
+        token: Long,
+        fallbackRecovery: RecoveryRequirement?,
+        execute: ((RadioWriteProgress) -> Unit) -> org.hamconfig.radio.RadioImage,
+        onSuccess: (org.hamconfig.radio.RadioImage, DiagnosticUiState) -> DiagnosticUiState,
+    ) {
+        try {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    execute { progress ->
+                        val operationProgress = progress.toOperationProgress()
+                        updateOperation(token) { current ->
+                            OperationTransitions.progress(
+                                current = current,
+                                token = token,
+                                phase = operationProgress.phase,
+                                message = operationProgress.label,
+                                completedBlocks = operationProgress.completedBlocks,
+                                totalBlocks = operationProgress.totalBlocks,
+                            )
+                        }
+                    }
+                }
+            }
+            result.onSuccess { verified ->
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else onSuccess(verified, state)
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                applyWriteFailure(token, error, fallbackRecovery)
+            }
+        } catch (cancelled: CancellationException) {
+            handleWriteCancellation(token, fallbackRecovery)
+            throw cancelled
+        }
+    }
+
+    private fun applyWriteFailure(
+        token: Long,
+        error: Throwable,
+        fallbackRecovery: RecoveryRequirement?,
+    ) {
+        val mayHaveWritten = writeIntentStore.exists()
+        val requirement = if (mayHaveWritten) {
+            recoveryCoordinator.loadRequirement() ?: fallbackRecovery
+        } else {
+            fallbackRecovery
+        }
         _uiState.update { state ->
-            state.copy(
-                recoveryRequired = false,
-                operation = OperationState(),
-                notice = StatusNotice(app.getString(R.string.msg_recovery_cleared)),
+            if (state.operation.token != token) state else state.copy(
+                operation = OperationTransitions.failed(
+                    state.operation,
+                    token,
+                    app.getString(
+                        if (requirement != null) {
+                            R.string.msg_write_failed_recovery
+                        } else {
+                            R.string.msg_write_failed_keep_original
+                        },
+                        error.message ?: error.javaClass.simpleName,
+                    ),
+                    recoveryRequired = requirement != null,
+                ),
+                recovery = requirement ?: state.recovery,
+                recoveryConfirmation = null,
+                writeConfirmation = null,
+                notice = null,
+            )
+        }
+    }
+
+    private fun handleWriteCancellation(
+        token: Long,
+        fallbackRecovery: RecoveryRequirement?,
+    ) {
+        val requirement = if (writeIntentStore.exists() || fallbackRecovery != null) {
+            recoveryCoordinator.loadRequirement() ?: fallbackRecovery
+        } else {
+            null
+        }
+        _uiState.update { state ->
+            if (state.operation.token != token) state else state.copy(
+                operation = OperationTransitions.failed(
+                    state.operation,
+                    token,
+                    if (requirement != null) {
+                        app.getString(R.string.msg_write_recovery_required)
+                    } else {
+                        app.getString(R.string.msg_write_failed_keep_original, "cancelled")
+                    },
+                    recoveryRequired = requirement != null,
+                ),
+                recovery = requirement ?: state.recovery,
+                recoveryConfirmation = null,
                 writeConfirmation = null,
             )
         }
     }
 
+    private fun recoveryWriteBlockMessage(
+        requirement: RecoveryRequirement,
+        confirmation: RecoveryConfirmation,
+        state: DiagnosticUiState,
+    ): String? {
+        if (state.recovery == null || state.recovery.source != confirmation.source) {
+            return app.getString(R.string.msg_recovery_confirmation_stale)
+        }
+        if (!requirement.markerValid || requirement.source != confirmation.source) {
+            return app.getString(R.string.msg_recovery_write_unavailable)
+        }
+        if (state.configDirty) return writeBlockMessage(WriteBlockReason.DIRTY_DRAFT)
+        if (state.selectedRadioModel != confirmation.source.model) {
+            return writeBlockMessage(WriteBlockReason.MODEL_MISMATCH)
+        }
+        val device = state.selectedDevice
+        if (device == null || device.deviceId != confirmation.deviceId) {
+            return app.getString(R.string.msg_write_confirmation_stale)
+        }
+        return transportBlockMessage(device)
+    }
+
+    private fun prepareWriteTransport(deviceId: Int, baudRate: Int): UsbSerialTransport {
+        val selected = _uiState.value.selectedDevice
+        if (selected?.deviceId != deviceId) {
+            throw RadioException(writeBlockMessage(WriteBlockReason.STALE_CONFIRMATION))
+        }
+        transportBlockMessage(selected)?.let { throw RadioException(it) }
+        val port = deviceLister.findPort(deviceId)
+            ?: throw IOException(app.getString(R.string.msg_no_port))
+        if (!usbManager.hasPermission(port.device)) {
+            throw IOException(app.getString(R.string.msg_permission_needed))
+        }
+        return UsbSerialTransport(port, usbManager, baudRate)
+    }
+
     fun loadSavedBackup(backup: StoredBackup) {
         if (_uiState.value.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         val description = app.getString(R.string.draft_prompt_open_backup, backup.imageFile.name)
         if (promptIfDirty(PendingDraftAction.OpenBackup(backup), description)) return
         executeLoadSavedBackup(backup)
     }
 
     private fun executeLoadSavedBackup(backup: StoredBackup) {
+        if (!ensureDraftJournalWritable()) return
         val token = beginOperation(
             OperationPhase.OPENING_BACKUP,
             app.getString(R.string.msg_backup_loading),
@@ -1076,23 +1426,16 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 lastReadImage = image
                 val summary = backup.toSummary()
                 val revision = _uiState.value.localImage.sourceRevision + 1L
+                val successNotice = app.getString(R.string.msg_backup_loaded, backup.imageFile.name)
                 _uiState.update { state ->
-                    if (state.operation.token != token) state else state.copy(
-                        operation = OperationState(),
-                        lastBackup = summary,
+                    DiagnosticStateTransitions.sourceLoaded(
+                        state = state,
+                        token = token,
+                        image = image,
+                        summary = summary,
                         configuration = configuration,
-                        configDirty = false,
-                        localImage = LocalImageState(
-                            hasSource = true,
-                            sourceRevision = revision,
-                            sourceModel = image.model,
-                            sourceSha256 = summary.sha256,
-                            sourceFileName = summary.imageFileName,
-                        ),
-                        notice = StatusNotice(
-                            app.getString(R.string.msg_backup_loaded, backup.imageFile.name),
-                        ),
-                        writeConfirmation = null,
+                        revision = revision,
+                        notice = successNotice,
                     )
                 }
             }.onFailure { error ->
@@ -1169,6 +1512,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     fun applyConfiguration() {
         if (_uiState.value.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         viewModelScope.launch {
             saveDraftOperation()
         }
@@ -1182,6 +1526,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
             return false
         }
+        if (!ensureDraftJournalWritable()) return false
         val token = beginOperation(
             OperationPhase.APPLYING_DRAFT,
             app.getString(R.string.msg_config_applying),
@@ -1194,6 +1539,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 AppliedConfiguration(
                     image = updated,
                     summary = BackupSummary(
+                        model = updated.model,
                         modelName = updated.identity.model.displayName,
                         firmwareLabel = updated.identity.firmwareLabel,
                         baseType = updated.identity.baseType,
@@ -1234,6 +1580,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                             ),
                         ),
                         writeConfirmation = null,
+                        draftPersistenceError = null,
+                        draftRecoveryIssue = null,
                     )
                 }
                 refreshSavedBackups()
@@ -1258,19 +1606,24 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
     fun discardConfigurationChanges() {
         val image = lastReadImage ?: return
         if (_uiState.value.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         val configuration = runCatching {
             RadioConfigurationCodecs.forModel(image.model).decode(image)
         }.getOrNull() ?: return
-        if (!clearDraftJournal()) return
-        _uiState.update {
-            it.copy(
-                configuration = configuration,
-                configDirty = false,
-                localImage = it.localImage.copy(hasSource = true, hasDraft = false, recoveredDraft = false),
-                notice = StatusNotice(app.getString(R.string.msg_config_discarded)),
-                operation = OperationState(),
-                writeConfirmation = null,
+        val clearError = draftJournalCoordinator.clearForReplacement().exceptionOrNull()
+        if (clearError != null) {
+            setNotice(
+                app.getString(
+                    R.string.msg_draft_clear_failed,
+                    clearError.message ?: clearError.javaClass.simpleName,
+                ),
+                isError = true,
             )
+            return
+        }
+        val discardedNotice = app.getString(R.string.msg_config_discarded)
+        _uiState.update { state ->
+            DiagnosticStateTransitions.draftDiscarded(state, configuration, discardedNotice)
         }
     }
 
@@ -1281,12 +1634,13 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         if (state.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
         if (promptIfDirty(PendingDraftAction.ImportCsv(uri), app.getString(R.string.draft_prompt_import_csv))) return
-        executeImportCsv(uri)
+        executeImportCsv(uri, state.configuration)
     }
 
-    private fun executeImportCsv(uri: Uri) {
-        val configuration = _uiState.value.configuration ?: return
+    private fun executeImportCsv(uri: Uri, baseConfiguration: RadioConfiguration) {
+        if (!ensureDraftJournalWritable()) return
         val token = beginOperation(
             OperationPhase.IMPORTING_CSV,
             app.getString(R.string.msg_csv_importing),
@@ -1298,8 +1652,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         ?.bufferedReader(Charsets.UTF_8)
                         ?.use { it.readText() }
                         ?: throw IOException("Could not open the selected CSV file.")
-                    val channels = ChirpCsv.parse(text, configuration.capabilities)
-                    configuration.copy(channels = channels)
+                    CsvImportPlanner.buildImportedConfiguration(text, baseConfiguration)
                 }
             }
             result.onSuccess { imported ->
@@ -1384,8 +1737,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         val state = _uiState.value
         val recoverySource = if (state.recoveryRequired) {
-            val marker = runCatching { writeIntentStore.load() }.getOrNull()
-            val source = marker?.get("image")
+            val requirement = state.recovery ?: recoveryCoordinator.loadRequirement()
+            val source = requirement?.source?.imageFileName
+                ?: runCatching { writeIntentStore.load()["image"] }.getOrNull()
             if (source == null) {
                 setNotice(app.getString(R.string.msg_backup_protected), isError = true)
                 return
