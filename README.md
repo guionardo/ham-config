@@ -96,3 +96,7 @@ v3.0; see [`LICENSE`](LICENSE).
 
 Writing a radio can overwrite its existing configuration. Always keep a known-
 good backup and verify model/firmware compatibility before writing.
+
+## Author
+
+Created by **Guionardo Furlan (PU5AGE)** — Blumenau, Santa Catarina, Brazil.

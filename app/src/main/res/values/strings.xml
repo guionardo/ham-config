@@ -219,4 +219,12 @@
     <string name="action_enable_location">Enable location</string>
     <string name="action_refresh_location">Refresh GPS</string>
     <string name="grid_locator_on_device_hint">Maidenhead grid locator calculated on-device from GPS; no network access.</string>
+    <string name="tab_about">About</string>
+    <string name="section_author">Author</string>
+    <string name="author_name">Guionardo Furlan</string>
+    <string name="author_callsign">PU5AGE</string>
+    <string name="author_location">Blumenau, Santa Catarina · Brazil</string>
+    <string name="about_callsign_label">Callsign</string>
+    <string name="about_app_description">Ham Config is an offline configuration tool for supported amateur radios over USB OTG. It is configuration-only and requests no network permission.</string>
+    <string name="about_license">Licensed under GNU GPL v3.0</string>
 </resources>

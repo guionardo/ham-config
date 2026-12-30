@@ -3,6 +3,8 @@
 Ham Config is licensed under the **GNU General Public License v3.0**. The full
 license text is in [`LICENSE`](LICENSE).
 
+Copyright (C) 2026 Guionardo Furlan (PU5AGE), Blumenau, Santa Catarina, Brazil.
+
 ## Protocol reference
 
 Radio protocols and image layouts were implemented with reference to

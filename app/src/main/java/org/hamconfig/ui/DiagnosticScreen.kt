@@ -68,6 +68,7 @@ private enum class AppTab(val labelRes: Int) {
     EDITOR(R.string.tab_editor),
     BACKUPS(R.string.tab_backups),
     DIAGNOSTICS(R.string.tab_diagnostics),
+    ABOUT(R.string.tab_about),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -99,6 +100,7 @@ fun DiagnosticScreen(
     val editorListState = rememberLazyGridState()
     val backupsScrollState = rememberScrollState()
     val diagnosticsScrollState = rememberScrollState()
+    val aboutScrollState = rememberScrollState()
     var showWriteConfirmation by rememberSaveable { mutableStateOf(false) }
     var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
     var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
@@ -181,6 +183,10 @@ fun DiagnosticScreen(
                         onCheckTransport = onCheckTransport,
                         onLoopbackTest = onLoopbackTest,
                         scrollState = diagnosticsScrollState,
+                        modifier = modifier,
+                    )
+                    AppTab.ABOUT -> AboutTabContent(
+                        scrollState = aboutScrollState,
                         modifier = modifier,
                     )
                 }
@@ -894,6 +900,72 @@ private fun DiagnosticsTabContent(
                 onCheckTransport = onCheckTransport,
                 onLoopbackTest = onLoopbackTest,
             )
+        }
+    }
+}
+
+@Composable
+private fun AboutTabContent(
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.section_author),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.author_name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.about_callsign_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    BadgeLabel(stringResource(R.string.author_callsign))
+                }
+                Text(
+                    text = stringResource(R.string.author_location),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = stringResource(R.string.about_app_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.about_license),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }
