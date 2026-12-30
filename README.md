@@ -1,5 +1,7 @@
 # Ham Config
 
+<img src="docs/branding/ham-config-icon.png" alt="Ham Config radio-and-controls icon" width="112" align="right" />
+
 Ham Config is an open-source Android application for backing up, editing, and
 restoring configurations on VHF/UHF handheld radios (HTs) over USB.
 
