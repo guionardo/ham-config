@@ -45,13 +45,28 @@ internal data class OperatorDraft(
     val station: Standing = Standing.UNKNOWN,
 ) {
     init {
-        require(callsign.length <= MAX_CALLSIGN && callsign.none { it.isISOControl() })
+        require(isValidCallsign(callsign))
         require(issuer == Territory.BR || coer == null)
         require(coer != null || credential == Standing.UNKNOWN)
         require(presence != Presence.DOMESTIC || (issuer == Territory.BR && operation == Territory.BR))
     }
 
-    val comparisonCall: String? get() = callsign.trim().ifEmpty { null }?.uppercase(Locale.ROOT)
+    val comparisonCall: String? get() = normalizeCallsign(callsign)
+
+    /**
+     * Updates the original callsign text. Only a change in the conservative
+     * comparison value invalidates the declared station status; case and outer
+     * whitespace changes preserve it. Class, issuer, territory and presence are
+     * never inferred from the callsign.
+     */
+    fun changeCallsign(value: String): OperatorDraft {
+        require(isValidCallsign(value))
+        val changed = normalizeCallsign(value) != comparisonCall
+        return copy(
+            callsign = value,
+            station = if (changed) Standing.UNKNOWN else station,
+        )
+    }
 
     fun changeIssuer(value: Territory) = if (issuer == value) this else copy(
         issuer = value, coer = null, credential = Standing.UNKNOWN,
@@ -71,6 +86,12 @@ internal data class OperatorDraft(
 
     companion object {
         const val MAX_CALLSIGN = 64
+
+        fun isValidCallsign(value: String): Boolean =
+            value.length <= MAX_CALLSIGN && value.none { it.isISOControl() }
+
+        fun normalizeCallsign(value: String): String? =
+            value.trim().ifEmpty { null }?.uppercase(Locale.ROOT)
     }
 }
 

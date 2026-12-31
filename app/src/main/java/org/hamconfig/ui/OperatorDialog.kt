@@ -3,9 +3,11 @@ package org.hamconfig.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -33,6 +36,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import org.hamconfig.R
@@ -53,47 +57,69 @@ internal fun operatorViewModel(): OperatorViewModel {
 
 @Composable
 internal fun OperatorDialog(form: OperatorForm, model: OperatorViewModel) {
-    Dialog(onDismissRequest = model::cancel) {
-        Surface(Modifier.widthIn(max = 520.dp).imePadding(), shape = MaterialTheme.shapes.extraLarge) {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    Dialog(
+        onDismissRequest = model::cancel,
+        properties = DialogProperties(
+            decorFitsSystemWindows = false,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
             ) {
-                Text(
-                    stringResource(R.string.operator_title),
-                    Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                when {
-                    form.busy -> Text(stringResource(R.string.operator_busy))
-                    form.confirmingClear -> Text(stringResource(R.string.operator_confirm))
-                    form.unreadable -> Text(stringResource(R.string.operator_unreadable))
-                    else -> {
-                        Text(stringResource(R.string.operator_notice))
-                        form.saved?.let { Text(stringResource(R.string.operator_saved, it.confirmedOn)) }
-                        OperatorFields(form.draft, model::edit)
-                    }
-                }
-                if (form.failed) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
-                        stringResource(R.string.operator_failed),
-                        Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-                        color = MaterialTheme.colorScheme.error,
+                        stringResource(R.string.operator_title),
+                        Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineSmall,
                     )
-                }
-                if (!form.busy) {
-                    val retry = form.unreadable && !form.confirmingClear
-                    Button(if (retry) model::open else model::submit, Modifier.fillMaxWidth()) {
-                        Text(stringResource(when {
-                            retry -> R.string.operator_retry
-                            form.confirmingClear -> R.string.operator_clear
-                            else -> R.string.operator_save
-                        }))
+                    when {
+                        form.busy -> Text(stringResource(R.string.operator_busy))
+                        form.confirmingClear -> Text(stringResource(R.string.operator_confirm))
+                        form.unreadable -> Text(stringResource(R.string.operator_unreadable))
+                        else -> {
+                            Text(stringResource(R.string.operator_notice))
+                            form.saved?.let { Text(stringResource(R.string.operator_saved, it.confirmedOn)) }
+                            OperatorFields(
+                                draft = form.draft,
+                                stationReconfirmation = form.stationReconfirmation,
+                                edit = model::edit,
+                            )
+                        }
                     }
-                    TextButton(model::cancel, Modifier.fillMaxWidth()) { Text(stringResource(R.string.operator_cancel)) }
-                    if (!form.confirmingClear && (form.saved != null || form.unreadable)) {
-                        TextButton(model::requestClear, Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.operator_clear))
+                    if (form.failed) {
+                        Text(
+                            stringResource(R.string.operator_failed),
+                            Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (!form.busy) {
+                        val retry = form.unreadable && !form.confirmingClear
+                        Button(if (retry) model::open else model::submit, Modifier.fillMaxWidth()) {
+                            Text(stringResource(when {
+                                retry -> R.string.operator_retry
+                                form.confirmingClear -> R.string.operator_clear
+                                else -> R.string.operator_save
+                            }))
+                        }
+                        TextButton(model::cancel, Modifier.fillMaxWidth()) { Text(stringResource(R.string.operator_cancel)) }
+                        if (!form.confirmingClear && (form.saved != null || form.unreadable)) {
+                            TextButton(model::requestClear, Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.operator_clear))
+                            }
                         }
                     }
                 }
@@ -103,15 +129,19 @@ internal fun OperatorDialog(form: OperatorForm, model: OperatorViewModel) {
 }
 
 @Composable
-private fun OperatorFields(draft: OperatorDraft, edit: (OperatorDraft) -> Unit) {
+private fun OperatorFields(
+    draft: OperatorDraft,
+    stationReconfirmation: Boolean,
+    edit: (OperatorDraft) -> Unit,
+) {
     val territories = listOf(Territory.UNKNOWN, Territory.BR, Territory.OTHER)
     val statuses = Standing.entries
     Choice(R.string.operator_issuer, draft.issuer, territories) { edit(draft.changeIssuer(it)) }
     OutlinedTextField(
         value = draft.callsign,
         onValueChange = { value ->
-            if (value.length <= OperatorDraft.MAX_CALLSIGN && value.none { it.isISOControl() }) {
-                edit(draft.copy(callsign = value))
+            if (OperatorDraft.isValidCallsign(value)) {
+                edit(draft.changeCallsign(value))
             }
         },
         singleLine = true,
@@ -135,6 +165,14 @@ private fun OperatorFields(draft: OperatorDraft, edit: (OperatorDraft) -> Unit) 
         if (it != draft.presence) edit(draft.copy(presence = it, station = Standing.UNKNOWN))
     }
     Choice(R.string.operator_station, draft.station, statuses) { edit(draft.copy(station = it)) }
+    if (stationReconfirmation) {
+        Text(
+            stringResource(R.string.operator_reconfirm_station),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
 }
 
 @Composable

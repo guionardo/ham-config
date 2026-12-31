@@ -26,4 +26,5 @@
     <string name="operator_retry">Retry</string>
     <string name="operator_busy">Please wait…</string>
     <string name="operator_saved">Last confirmed on %1$s</string>
+    <string name="operator_reconfirm_station">The callsign changed. Confirm the station license and authorization status again to keep a known state, or save it as unspecified.</string>
 </resources>
