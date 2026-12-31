@@ -240,19 +240,22 @@ object ChirpCsv {
         var value = original
         if (value.endsWith(" MHz")) value = value.removeSuffix(" MHz").trim()
         if (value.endsWith(" kHz")) {
-            val khz = value.removeSuffix(" kHz").trim().toDoubleOrNull() ?: return null
+            val khzText = value.removeSuffix(" kHz").trim()
+            if (!khzText.matches(Regex("[0-9]+(?:\\.[0-9]+)?"))) return null
+            val khz = khzText.toDoubleOrNull() ?: return null
+            if (!khz.isFinite()) return null
             val hz = Math.round(khz * 1000.0)
-            return if (hz < 0) null else hz
+            return if (hz < 0 || hz == Long.MAX_VALUE) null else hz
         }
         val parts = value.split(".")
         if (parts.size > 2) return null
         val mhzText = parts[0].ifEmpty { "0" }
+        if (!mhzText.all { it.isDigit() }) return null
         val mhz = mhzText.toLongOrNull() ?: return null
-        if (mhz < 0) return null
         val fraction = if (parts.size == 2) parts[1] else ""
         if (!fraction.all { it.isDigit() } || fraction.length > 6) return null
         val hz = fraction.padEnd(6, '0').toLongOrNull() ?: return null
-        return mhz * 1_000_000L + hz
+        return FrequencyFormat.checkedCombineMhz(mhz, hz)
     }
 
     private fun parseDoubleField(text: String, name: String): Double =

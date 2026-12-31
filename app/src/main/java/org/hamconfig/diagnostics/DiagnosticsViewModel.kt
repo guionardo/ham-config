@@ -31,6 +31,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.hamconfig.R
+import org.hamconfig.config.ChannelEditorForm
+import org.hamconfig.config.ChannelListRules
+import org.hamconfig.config.ChannelSaveOutcome
 import org.hamconfig.config.ChirpCsv
 import org.hamconfig.config.MaidenheadLocator
 import org.hamconfig.config.RadioChannel
@@ -106,6 +109,7 @@ data class DiagnosticUiState(
     val recoveryConfirmation: RecoveryConfirmation? = null,
     val draftPersistenceError: String? = null,
     val draftRecoveryIssue: DraftJournalIssue? = null,
+    val channelEditor: ChannelEditorSession? = null,
     val gridLocator: String? = null,
     val locating: Boolean = false,
     val locationPermissionGranted: Boolean = false,
@@ -1475,61 +1479,167 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    private fun handleDraftEditOutcome(outcome: DraftEditOutcome) {
-        when (outcome) {
-            DraftEditOutcome.Persisted -> _uiState.update { it.copy(draftPersistenceError = null) }
-            is DraftEditOutcome.Rejected -> setNotice(
+    private fun handleDraftEditOutcome(outcome: DraftEditOutcome): Boolean = when (outcome) {
+        DraftEditOutcome.Persisted -> {
+            _uiState.update { it.copy(draftPersistenceError = null, notice = null) }
+            true
+        }
+        is DraftEditOutcome.Rejected -> {
+            setNotice(
                 app.getString(
                     R.string.msg_draft_barrier_failed,
                     outcome.error.message ?: outcome.error.javaClass.simpleName,
                 ),
                 isError = true,
             )
-            is DraftEditOutcome.Unsaved -> _uiState.update {
+            false
+        }
+        is DraftEditOutcome.Unsaved -> {
+            _uiState.update {
                 it.copy(
                     draftPersistenceError = app.getString(
                         R.string.msg_draft_persist_failed,
                         outcome.error.message ?: outcome.error.javaClass.simpleName,
                     ),
+                    notice = null,
                 )
             }
+            true
         }
     }
 
-    fun updateChannel(channel: RadioChannel) {
-        val state = _uiState.value
-        val configuration = state.configuration ?: run {
+    private fun deviceLocale(): java.util.Locale =
+        app.resources.configuration.locales[0]
+
+    fun openChannelEditor(channel: RadioChannel, originalLocation: Int?) {
+        val configuration = _uiState.value.configuration ?: run {
             setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
             return
         }
-        if (state.operation.isBusy) return
-        if (!ensureDraftJournalWritable()) return
-        val channels = configuration.channels
-            .filterNot { it.location == channel.location }
-            .plus(channel)
-            .sortedBy { it.location }
-        val updated = configuration.copy(channels = channels)
-        val outcome = commitDraftEdit(updated) {
-            _uiState.update { current ->
-                current.copy(
-                    configuration = updated,
-                    configDirty = true,
-                    localImage = current.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
-                    writeConfirmation = null,
-                )
-            }
+        val form = ChannelEditorForm.fromChannel(channel, configuration.capabilities, deviceLocale())
+        _uiState.update {
+            it.copy(
+                channelEditor = ChannelEditorSession(
+                    originalLocation = originalLocation,
+                    initialChannel = channel,
+                    form = form,
+                    initialForm = form,
+                ),
+            )
         }
-        handleDraftEditOutcome(outcome)
     }
 
-    fun deleteChannel(location: Int) {
+    fun updateChannelEditorForm(form: ChannelEditorForm) {
+        _uiState.update { state ->
+            val session = state.channelEditor ?: return@update state
+            state.copy(channelEditor = session.copy(form = form))
+        }
+    }
+
+    fun closeChannelEditor() {
+        _uiState.update { it.copy(channelEditor = null) }
+    }
+
+    fun saveChannel(originalLocation: Int?, channel: RadioChannel): Boolean {
         val state = _uiState.value
-        val configuration = state.configuration ?: return
-        if (state.operation.isBusy) return
-        if (!ensureDraftJournalWritable()) return
-        val updated = configuration.copy(
-            channels = configuration.channels.filterNot { channel -> channel.location == location },
-        )
+        val configuration = state.configuration ?: run {
+            setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
+            return false
+        }
+        if (state.operation.isBusy) return false
+        if (!ensureDraftJournalWritable()) return false
+        return when (val result = ChannelListRules.saveChannel(configuration, originalLocation, channel)) {
+            is ChannelSaveOutcome.Saved -> {
+                val outcome = commitDraftEdit(result.configuration) {
+                    _uiState.update { current ->
+                        current.copy(
+                            configuration = result.configuration,
+                            configDirty = true,
+                            localImage = current.localImage.copy(
+                                hasSource = true,
+                                hasDraft = true,
+                                recoveredDraft = false,
+                            ),
+                            writeConfirmation = null,
+                            channelEditor = null,
+                        )
+                    }
+                }
+                handleDraftEditOutcome(outcome)
+            }
+            is ChannelSaveOutcome.Rejected -> {
+                setNotice(
+                    app.getString(
+                        R.string.msg_config_invalid,
+                        result.issues.joinToString("; ") { it.message },
+                    ),
+                    isError = true,
+                )
+                false
+            }
+        }
+    }
+
+    fun duplicateChannel(sourceChannel: RadioChannel): Boolean {
+        val state = _uiState.value
+        val configuration = state.configuration ?: run {
+            setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
+            return false
+        }
+        if (state.operation.isBusy) return false
+        if (!ensureDraftJournalWritable()) return false
+        return when (
+            val result = ChannelListRules.duplicateChannel(configuration, sourceChannel)
+        ) {
+            is ChannelSaveOutcome.Saved -> {
+                val outcome = commitDraftEdit(result.configuration) {
+                    _uiState.update { current ->
+                        current.copy(
+                            configuration = result.configuration,
+                            configDirty = true,
+                            localImage = current.localImage.copy(
+                                hasSource = true,
+                                hasDraft = true,
+                                recoveredDraft = false,
+                            ),
+                            writeConfirmation = null,
+                        )
+                    }
+                }
+                val applied = handleDraftEditOutcome(outcome)
+                if (applied) {
+                    setNotice(
+                        app.getString(
+                            R.string.msg_channel_duplicated,
+                            ChannelListRules.formatPosition(
+                                result.channel.location,
+                                configuration.capabilities,
+                            ),
+                        ),
+                        isError = false,
+                    )
+                }
+                applied
+            }
+            is ChannelSaveOutcome.Rejected -> {
+                setNotice(
+                    app.getString(
+                        R.string.msg_channel_duplicate_failed,
+                        result.issues.joinToString("; ") { it.message },
+                    ),
+                    isError = true,
+                )
+                false
+            }
+        }
+    }
+
+    fun deleteChannel(location: Int): Boolean {
+        val state = _uiState.value
+        val configuration = state.configuration ?: return false
+        if (state.operation.isBusy) return false
+        if (!ensureDraftJournalWritable()) return false
+        val updated = ChannelListRules.deleteChannel(configuration, location)
         val outcome = commitDraftEdit(updated) {
             _uiState.update { current ->
                 current.copy(
@@ -1537,10 +1647,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     configDirty = true,
                     localImage = current.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
                     writeConfirmation = null,
+                    channelEditor = null,
                 )
             }
         }
-        handleDraftEditOutcome(outcome)
+        return handleDraftEditOutcome(outcome)
     }
 
     fun updateSetting(id: String, value: Int) {
@@ -1637,6 +1748,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         writeConfirmation = null,
                         draftPersistenceError = null,
                         draftRecoveryIssue = null,
+                        channelEditor = null,
                     )
                 }
                 refreshSavedBackups()

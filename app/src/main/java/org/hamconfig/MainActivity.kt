@@ -74,7 +74,11 @@ class MainActivity : ComponentActivity() {
                     onLoadBackup = viewModel::loadSavedBackup,
                     onRefreshBackups = viewModel::refreshSavedBackups,
                     onRemoveBackups = viewModel::deleteBackups,
-                    onUpdateChannel = viewModel::updateChannel,
+                    onOpenChannelEditor = viewModel::openChannelEditor,
+                    onUpdateChannelEditorForm = viewModel::updateChannelEditorForm,
+                    onCloseChannelEditor = viewModel::closeChannelEditor,
+                    onSaveChannel = viewModel::saveChannel,
+                    onDuplicateChannel = viewModel::duplicateChannel,
                     onDeleteChannel = viewModel::deleteChannel,
                     onUpdateSetting = viewModel::updateSetting,
                     onRefreshGridLocator = {
