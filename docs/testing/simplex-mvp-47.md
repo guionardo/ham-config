@@ -16,11 +16,15 @@ Implemented in `org.hamconfig.simplex`:
   recorte `lo < f < hi`, never legal endpoint inclusivity.
 - `CoverageDeclaration.unresolvedBoundaryHz`: exact positive integer-Hz
   points that remain `UNKNOWN`/`BOUNDARY_UNRESOLVED` (`ReasonCode.
-  COVERAGE_BOUNDARY_UNRESOLVED`). At those points segment/mode/application
-  dimensions do not produce positive eligibility or absence-based denial;
-  independently applicable explicit findings (for example a proven deny) are
-  preserved. Frequencies outside the declared intervals remain a distinct
-  `OUTSIDE_SCOPE` result. Canonical scope intervals are retained as exact Hz.
+  COVERAGE_BOUNDARY_UNRESOLVED`). A boundary-only derived declaration is not
+  exhaustive positive coverage for any dimension: broad or exact ALLOW/REQUIRE
+  rules matching the endpoint remain `UNKNOWN`/`COVERAGE_BOUNDARY_UNRESOLVED`.
+  Independently applicable explicit findings (for example proven deny,
+  restriction, or a separate non-boundary coverage declaration covering
+  privilege/attribution) are preserved. Frequencies outside the declared
+  intervals remain a distinct `OUTSIDE_SCOPE` result. Exact singleton boundary
+  search returns no candidate and preserves `COVERAGE_BOUNDARY_UNRESOLVED` in
+  the page reasons. Canonical scope intervals are retained as exact Hz.
 - `RasterApplicability.KNOWN` vs `RasterApplicability.UNRESOLVED`. Material
   unresolved raster applicability returns a dedicated
   `FindingStatus.UNKNOWN`/`ReasonCode.NORMATIVE_RASTER_APPLICABILITY_UNKNOWN`,
@@ -33,13 +37,16 @@ Implemented in `org.hamconfig.simplex`:
   candidates; declared conditions are operator declarations, not measurements
   or verification, and a declared true priority condition still only suppresses
   ordinary candidates rather than granting a permission.
-- Loader schema `SUPPORTED_POLICY_SCHEMA_VERSION = 2`; v1 remains readable
-  with conservative defaults (`NORMATIVE_INTERVAL`, no unresolved boundaries,
-  `KNOWN` raster). Schema versions outside 1..2 are rejected. V2 validates
-  derived intervals/finite boundary metadata, contradictory boundaries inside
-  covered intervals, unresolved raster without the `RASTER` dimension or
-  conflicting with explicit raster rules, duplicate/unknown condition IDs and
-  the existing digest/source/enum/cycle/trust gates. Production loading still
+- Loader schema `SUPPORTED_POLICY_SCHEMA_VERSION = 2`; genuine legacy v1
+  payloads remain readable with conservative defaults (`NORMATIVE_INTERVAL`, no
+  unresolved boundaries, `KNOWN` raster), but v1 rejects every v2-only field
+  (`scopeBasis`, `unresolvedBoundaryHz`, `rasterApplicability` and rule-scope
+  `scopeBasis`). V2 requires those fields; schema versions outside 1..2 are
+  rejected. V2 validates derived intervals/finite boundary metadata,
+  contradictory boundaries inside covered intervals, unresolved raster without
+  the `RASTER` dimension or conflicting with explicit raster rules,
+  duplicate/unknown condition IDs and the existing digest/source/enum/cycle/
+  trust gates. Production loading still
   requires the empty allowlist in `SimplexProductionTrust`; LIVE evaluation of
   any test snapshot remains `PACKAGE_UNAVAILABLE`/`POLICY_UNAVAILABLE_TEST_ONLY`.
   Existing test fixtures, package integrity and trust-gate tests remain green.
@@ -69,19 +76,22 @@ unchanged. No BR policy JSON or production asset was added.
 ## Documentary mapping ledger (498 basic probes + 19 additional cases)
 
 Counts below distinguish documentary assertions from actual engine replay. No
-actual BR policy package was encoded; full BR replay needs independent N08
-sign-off and belongs to #39.
+actual BR policy package was encoded; human approvals are now recorded in #34
+and amendment PR #50 is merged, while formal G1 assessment and actual BR replay
+remain pending and belong to #39.
 
 - **498 basic probes** (378 boundary/±1 Hz + 120 interiors across declared
   COER A/B/C): **498 documentary probe assertions executed** by the existing
   `BrazilNominalEvidenceTest`/`BrazilNominalSnapshotTest` static oracle across
   both editions (498 unique probes, not 498 engine runs). **0 engine runs**
   against a qualified BR policy. Unencodable/review-pending: all actual BR row
-  and condition encoding remains blocked on N01–N08/G1/#39, not reinterpreted
-  here.
+  and condition encoding remains pending formal G1 assessment/#39, not
+  reinterpreted here.
 - **19 additional cases** in `cases.tsv`: **17 mapped to synthetic test-only
   contract evidence** (not BR oracle replay) and **2 not executed** (deferred
-  mode-errata cases). All 19 remain pending independent N08/BR policy encoding.
+  mode-errata cases). All 19 remain pending actual BR policy encoding; the
+  documentary human review is recorded in #34/#50, not claimed as evaluator
+  replay here.
 
 | Case | Independent documentary expectation | Implemented synthetic/contract evidence | Status |
 | --- | --- | --- | --- |
@@ -109,7 +119,8 @@ sign-off and belongs to #39.
 selection eligible with calling advice while denying ordinary conversation at
 the exact 146.520 MHz point and excluding it from conversation search. The
 documentary `CALLING_RESTRICTED_NO_ORDINARY_SUGGESTION` decision is not claimed
-as actual BR replay; legal/applicability interpretation remains pending N08.
+as actual BR replay; formal G1 assessment/actual BR encoding remain pending
+(#39).
 
 ## Operator projection + existing configuration adapter integration
 
@@ -150,7 +161,7 @@ characterization.
 
 ## Verification record
 
-Implementation/test revision verified: `6a11be88ff19ced3c8f8e84b4e25d8424a28ba99`.
+Implementation/test revision verified: `b08e922d026666ccc941dea553781fb2f9b9b4db`.
 Commands executed from `/home/guionardo/dev/ham-config-worktrees/issue-47-simplex-contract-integration`:
 
 ```sh
@@ -162,14 +173,15 @@ Commands executed from `/home/guionardo/dev/ham-config-worktrees/issue-47-simple
 ```
 
 Results: targeted JVM suites passed. `./scripts/verify.sh` (`clean test
-assembleDebug assembleRelease`) passed: debug **273 tests, 0 failures, 0 errors,
-0 skipped**; release **273 tests, 0 failures, 0 errors, 0 skipped**; debug and
+assembleDebug assembleRelease`) passed: debug **276 tests, 0 failures, 0 errors,
+0 skipped**; release **276 tests, 0 failures, 0 errors, 0 skipped**; debug and
 release APKs assembled. No Android UI or physical device test was run or
 claimed for this issue.
 
-Remaining limitations/gates: immutable `.1`/`.2` snapshots untouched; G1
-independent human source/row/oracle review and N08 sign-off pending; actual BR
-policy encoding/replay deferred to #39; G2 is partial offline configuration
+Remaining limitations/gates: immutable `.1`/`.2` snapshots untouched; human
+approvals are recorded in #34 and amendment PR #50 is merged, but formal G1
+assessment and actual BR policy encoding/replay remain pending/deferred to
+#39; G2 is partial offline configuration
 evidence only; G3 deterministic synthetic contract tests are green; G4
 integration regressions green for existing manual editor/CSV/codec only; G5
 release/publication review pending. No production dataset, trust entry, UI
