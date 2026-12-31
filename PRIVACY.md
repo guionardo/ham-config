@@ -18,7 +18,9 @@ the user's device.
   territories, declared class and status stay in app-private storage excluded
   from Android Auto Backup. Use **Operator profile → Clear profile** to remove
   the saved declaration. It is separate from radio backups and CSV exports.
-  There is no location request or online lookup for this feature.
+  There is no location request or online lookup for this feature. As with any
+  text field, text you type is visible to your device's keyboard and autofill
+  services under their own settings; the app does not control those services.
 - **Radio backups and configuration data:** Complete radio images, metadata
   sidecars, and edited configurations are stored locally in the app's external
   files directory (`backups/`). These files may contain your radio channels and
