@@ -215,6 +215,20 @@ class OperatorProfileTest {
     }
 
     @Test
+    fun firstRunCallsignEntryDoesNotWarnUntilAStationStatusWasDeclared() {
+        val model = editor()
+        model.edit(model.form!!.draft.changeCallsign("t"))
+        model.edit(model.form!!.draft.changeCallsign("test1"))
+        assertFalse(model.form!!.stationReconfirmation)
+        assertEquals(Standing.UNKNOWN, model.form!!.draft.station)
+
+        model.edit(model.form!!.draft.copy(station = Standing.CURRENT))
+        model.edit(model.form!!.draft.changeCallsign("test2"))
+        assertEquals(Standing.UNKNOWN, model.form!!.draft.station)
+        assertTrue(model.form!!.stationReconfirmation)
+    }
+
+    @Test
     fun editorCancelAndSaveKeepReconfirmedStationStateAcrossReopen() {
         store.save(profile).getOrThrow()
         val model = editor()

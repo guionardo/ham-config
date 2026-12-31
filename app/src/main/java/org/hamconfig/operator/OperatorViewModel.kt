@@ -54,9 +54,10 @@ internal class OperatorViewModel(
         } else {
             draft
         }
+        val savedStationDeclared = current.saved?.let { it.declaration.station != Standing.UNKNOWN } == true
         val reconfirm = when {
             invalidatesStation -> current.draft.station != Standing.UNKNOWN ||
-                current.saved?.declaration?.station != Standing.UNKNOWN ||
+                savedStationDeclared ||
                 current.stationReconfirmation
             updated.station != Standing.UNKNOWN -> false
             else -> current.stationReconfirmation
