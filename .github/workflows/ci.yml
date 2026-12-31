@@ -19,11 +19,24 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Classify pull request changes
+        id: changes
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_classify_changes.py
+
+      - name: Test CI change classifier
+        run: python3 -m unittest discover -s scripts/tests -p 'test_ci_classify_changes.py'
 
       - name: Test screenshot validation helper
         run: python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'
 
       - name: Set up JDK 21
+        if: steps.changes.outputs.build_required != 'false'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -31,9 +44,15 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK
+        if: steps.changes.outputs.build_required != 'false'
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Run JVM tests and build debug APK
+        if: steps.changes.outputs.build_required != 'false'
         run: ./gradlew --no-daemon test assembleDebug
+
+      - name: Report documentation-only skip
+        if: steps.changes.outputs.build_required == 'false'
+        run: echo 'Documentation-only PR; Android setup, Gradle tests and APK build not run.'
