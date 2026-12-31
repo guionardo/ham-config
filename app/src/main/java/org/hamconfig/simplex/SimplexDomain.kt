@@ -78,6 +78,37 @@ enum class CoverageCompleteness {
     UNKNOWN,
 }
 
+/**
+ * Distinguishes intervals that carry their own declared normative endpoints
+ * from strict-interior intervals derived for product coverage. A derived
+ * interval is never evidence that the published endpoints are legally
+ * inclusive or exclusive; its exact boundary points are declared separately
+ * as unresolved via [CoverageDeclaration.unresolvedBoundaryHz].
+ */
+enum class ScopeBasis {
+    NORMATIVE_INTERVAL,
+    DERIVED_PRODUCT_STRICT_INTERIOR,
+}
+
+/**
+ * Material raster applicability can be unknown independently of generic
+ * partial coverage. UNRESOLVED never invents an origin or step.
+ */
+enum class RasterApplicability {
+    KNOWN,
+    UNRESOLVED,
+}
+
+/**
+ * Minimal typed test-only condition identifiers. Declared conditions are
+ * operator declarations, not measurements or verification. Missing evidence
+ * for a required condition remains UNKNOWN and cannot become an ordinary
+ * candidate.
+ */
+enum class SimplexConditionId(val wireId: String) {
+    NON_INTERFERENCE_EVIDENCE("NON_INTERFERENCE_EVIDENCE"),
+}
+
 enum class AbsenceSemantics {
     UNKNOWN,
     DENY,
@@ -220,6 +251,7 @@ enum class ReasonCode {
     POLICY_REVIEW_OVERDUE,
     COVERAGE_CURRENT_QUALIFIED,
     COVERAGE_CURRENT_PARTIAL,
+    COVERAGE_BOUNDARY_UNRESOLVED,
     COVERAGE_OUTSIDE_SCOPE_JURISDICTION,
     COVERAGE_OUTSIDE_SCOPE_SUBAREA,
     COVERAGE_OUTSIDE_SCOPE_FREQUENCY,
@@ -265,6 +297,7 @@ enum class ReasonCode {
     NORMATIVE_RASTER_NOT_SATISFIED,
     NORMATIVE_RASTER_CONFLICT,
     NORMATIVE_NO_NORMATIVE_RASTER,
+    NORMATIVE_RASTER_APPLICABILITY_UNKNOWN,
 
     ADVICE_ORDINARY,
     ADVICE_CALLING,
@@ -403,6 +436,9 @@ data class CoverageDeclaration(
     val completeness: CoverageCompleteness,
     val absenceSemantics: AbsenceSemantics,
     val sourceRefs: List<String>,
+    val scopeBasis: ScopeBasis = ScopeBasis.NORMATIVE_INTERVAL,
+    val unresolvedBoundaryHz: List<Long> = emptyList(),
+    val rasterApplicability: RasterApplicability = RasterApplicability.KNOWN,
 )
 
 sealed interface QualificationRequirement {
@@ -422,6 +458,7 @@ data class RuleScope(
     val qualificationRequirement: QualificationRequirement,
     val territorialCondition: TerritorialCondition,
     val requiredConditions: Set<String>,
+    val scopeBasis: ScopeBasis = ScopeBasis.NORMATIVE_INTERVAL,
 )
 
 data class RuleRelation(

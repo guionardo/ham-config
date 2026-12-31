@@ -68,7 +68,7 @@ object SimplexEngine {
                 evaluationDate = evaluationDate,
                 emission = intent.emission,
                 application = intent.application,
-                frequencyPredicate = { intervals -> intervals.any { it.contains(intent.rxHz) } },
+                frequencyMatch = { coverage -> pointFrequencyMatch(coverage, intent.rxHz) },
             )
             CoverageOutcome(
                 status = selection.status,
@@ -81,9 +81,15 @@ object SimplexEngine {
         val notEvaluated = mutableListOf<NotEvaluatedDimension>()
         val dimensionOutcomes = mutableMapOf<RuleDimension, DimOutcome>()
 
+        val boundaryUnresolved = inputValid &&
+            policy.status == CoverageStatus.CURRENT_QUALIFIED &&
+            coverage.status == CoverageStatus.UNKNOWN &&
+            ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED in coverage.reasons
+
         val nominalEvaluable = inputValid &&
             policy.status == CoverageStatus.CURRENT_QUALIFIED &&
-            coverage.status in setOf(CoverageStatus.CURRENT_QUALIFIED, CoverageStatus.CURRENT_PARTIAL)
+            (boundaryUnresolved ||
+                coverage.status in setOf(CoverageStatus.CURRENT_QUALIFIED, CoverageStatus.CURRENT_PARTIAL))
 
         val selection = if (nominalEvaluable) {
             selectCoverage(
@@ -92,7 +98,7 @@ object SimplexEngine {
                 evaluationDate = evaluationDate,
                 emission = intent.emission,
                 application = intent.application,
-                frequencyPredicate = { intervals -> intervals.any { it.contains(intent.rxHz) } },
+                frequencyMatch = { candidate -> pointFrequencyMatch(candidate, intent.rxHz) },
             )
         } else {
             null
@@ -107,6 +113,7 @@ object SimplexEngine {
                     operator = operator,
                     evaluationDate = evaluationDate,
                     selection = selection,
+                    boundaryUnresolved = boundaryUnresolved,
                 )
                 findings += evaluation.findings
                 dimensionOutcomes[dimension] = evaluation.outcome
@@ -121,6 +128,7 @@ object SimplexEngine {
                     operator = operator,
                     evaluationDate = evaluationDate,
                     selection = selection,
+                    boundaryUnresolved = boundaryUnresolved,
                 )
                 findings += evaluation.findings
                 dimensionOutcomes[RuleDimension.RASTER] = evaluation.outcome
@@ -219,7 +227,13 @@ object SimplexEngine {
                 else -> NormativeSummary.UNAVAILABLE
             }
             coverage.status == CoverageStatus.OUTSIDE_SCOPE -> NormativeSummary.OUTSIDE_SCOPE
-            coverage.status == CoverageStatus.UNKNOWN -> NormativeSummary.UNKNOWN
+            coverage.status == CoverageStatus.UNKNOWN -> when {
+                boundaryUnresolved && dimensionOutcomes.values.any { it == DimOutcome.DENY } ->
+                    NormativeSummary.DENIED
+                boundaryUnresolved && dimensionOutcomes.values.any { it == DimOutcome.RESTRICTED } ->
+                    NormativeSummary.RESTRICTED
+                else -> NormativeSummary.UNKNOWN
+            }
             coverage.status in setOf(
                 CoverageStatus.NOT_QUALIFIED,
                 CoverageStatus.RESEARCH_ONLY,
@@ -382,7 +396,7 @@ object SimplexEngine {
             evaluationDate = evaluationDate,
             emission = query.emission,
             application = query.application,
-            frequencyPredicate = { intervals -> intervals.any { it.overlaps(query.range) } },
+            frequencyMatch = { coverage -> rangeFrequencyMatch(coverage, query.range) },
         )
         when (queryCoverage.status) {
             CoverageStatus.OUTSIDE_SCOPE -> {
@@ -394,12 +408,14 @@ object SimplexEngine {
                 )
             }
             CoverageStatus.UNKNOWN -> {
-                return emptyPage(
-                    query,
-                    snapshot,
-                    SearchStatus.UNAVAILABLE,
-                    queryCoverage.reasons + ReasonCode.SEARCH_OUTSIDE_SCOPE,
-                )
+                if (ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED !in queryCoverage.reasons) {
+                    return emptyPage(
+                        query,
+                        snapshot,
+                        SearchStatus.UNAVAILABLE,
+                        queryCoverage.reasons + ReasonCode.SEARCH_OUTSIDE_SCOPE,
+                    )
+                }
             }
             else -> Unit
         }
@@ -599,6 +615,8 @@ object SimplexEngine {
         reasons = reasons.distinct().sortedBy { it.ordinal },
         limitations = persistentLimitations,
     )
+
+    private enum class FrequencyMatch { NONE, INTERVAL, BOUNDARY_UNRESOLVED }
 
     private enum class Tri { TRUE, FALSE, UNKNOWN }
 
@@ -976,7 +994,10 @@ object SimplexEngine {
         }
         when (evaluateConditions(scope.requiredConditions, operator)) {
             Tri.FALSE -> {
-                if (rule.effect == RuleEffect.REQUIRE) {
+                val restricts = rule.effect == RuleEffect.REQUIRE ||
+                    (rule.dimension == RuleDimension.ADVICE &&
+                        rule.effect in setOf(RuleEffect.CALLING, RuleEffect.PRIORITY, RuleEffect.AVOID))
+                if (restricts) {
                     return if (rule.dependsOnFootprint) {
                         RuleMatch(
                             MatchKind.POTENTIAL_UNKNOWN,
@@ -1010,6 +1031,7 @@ object SimplexEngine {
         operator: OperatorContextSnapshot?,
         evaluationDate: LocalDate,
         selection: CoverageSelection,
+        boundaryUnresolved: Boolean = false,
     ): DimensionEvaluation {
         val dimensionCoverage = selection.matched.filter { dimension in it.dimensions }
         if (dimensionCoverage.isEmpty()) {
@@ -1020,7 +1042,31 @@ object SimplexEngine {
                     PolicyFinding(
                         dimension = dimension,
                         status = FindingStatus.UNKNOWN,
-                        reasonCode = ReasonCode.COVERAGE_MISSING_DIMENSION,
+                        reasonCode = if (boundaryUnresolved) {
+                            ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED
+                        } else {
+                            ReasonCode.COVERAGE_MISSING_DIMENSION
+                        },
+                        sourceRefs = coverageSources,
+                    ),
+                ),
+            )
+        }
+        if (dimension == RuleDimension.RASTER &&
+            selection.matched.any { it.rasterApplicability == RasterApplicability.UNRESOLVED }
+        ) {
+            val coverageSources = dimensionCoverage.flatMap { it.sourceRefs }.distinct().sorted()
+            return DimensionEvaluation(
+                outcome = DimOutcome.UNKNOWN,
+                findings = listOf(
+                    PolicyFinding(
+                        dimension = dimension,
+                        status = FindingStatus.UNKNOWN,
+                        reasonCode = if (boundaryUnresolved) {
+                            ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED
+                        } else {
+                            ReasonCode.NORMATIVE_RASTER_APPLICABILITY_UNKNOWN
+                        },
                         sourceRefs = coverageSources,
                     ),
                 ),
@@ -1231,7 +1277,14 @@ object SimplexEngine {
         }
 
         if (rawFindings.isEmpty()) {
-            if (!hasExhaustive) {
+            if (boundaryUnresolved) {
+                rawFindings += PolicyFinding(
+                    dimension = dimension,
+                    status = FindingStatus.UNKNOWN,
+                    reasonCode = ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED,
+                    sourceRefs = coverageSources,
+                )
+            } else if (!hasExhaustive) {
                 rawFindings += PolicyFinding(
                     dimension = dimension,
                     status = FindingStatus.UNKNOWN,
@@ -1366,7 +1419,11 @@ object SimplexEngine {
                         findings += AdviceFinding(
                             kind = AdviceKind.UNKNOWN,
                             binding = rule.binding,
-                            reasonCode = ReasonCode.ADVICE_UNKNOWN,
+                            reasonCode = if (match.kind == MatchKind.POTENTIAL_UNKNOWN) {
+                                match.unknownReason ?: ReasonCode.ADVICE_UNKNOWN
+                            } else {
+                                ReasonCode.ADVICE_UNKNOWN
+                            },
                             ruleIds = listOf(rule.id),
                             sourceRefs = rule.sourceRefs.distinct().sorted(),
                             evidenceRevisions = evidenceRevisions(rule.sourceRefs, sourceRevisions),
@@ -1403,13 +1460,33 @@ object SimplexEngine {
         )
     }
 
+    private fun pointFrequencyMatch(
+        coverage: CoverageDeclaration,
+        frequencyHz: Long,
+    ): FrequencyMatch = when {
+        frequencyHz in coverage.unresolvedBoundaryHz -> FrequencyMatch.BOUNDARY_UNRESOLVED
+        coverage.frequencyIntervalsHz.any { it.contains(frequencyHz) } -> FrequencyMatch.INTERVAL
+        else -> FrequencyMatch.NONE
+    }
+
+    private fun rangeFrequencyMatch(
+        coverage: CoverageDeclaration,
+        range: FrequencyInterval,
+    ): FrequencyMatch {
+        if (coverage.frequencyIntervalsHz.any { it.overlaps(range) }) return FrequencyMatch.INTERVAL
+        if (coverage.unresolvedBoundaryHz.any { range.contains(it) }) {
+            return FrequencyMatch.BOUNDARY_UNRESOLVED
+        }
+        return FrequencyMatch.NONE
+    }
+
     private fun selectCoverage(
         snapshot: PolicySnapshot,
         operator: OperatorContextSnapshot?,
         evaluationDate: LocalDate,
         emission: EmissionClass,
         application: ApplicationPurpose,
-        frequencyPredicate: (List<FrequencyInterval>) -> Boolean,
+        frequencyMatch: (CoverageDeclaration) -> FrequencyMatch,
     ): CoverageSelection {
         if (operator == null || operator.operatingJurisdictionId == null) {
             return CoverageSelection(
@@ -1451,7 +1528,8 @@ object SimplexEngine {
                 listOf(ReasonCode.COVERAGE_OUTSIDE_SCOPE_SUBAREA),
             )
         }
-        val frequencyEntries = subareaEntries.filter { frequencyPredicate(it.frequencyIntervalsHz) }
+        val frequencyEntries = subareaEntries.map { it to frequencyMatch(it) }
+            .filter { it.second != FrequencyMatch.NONE }
         if (frequencyEntries.isEmpty()) {
             return CoverageSelection(
                 CoverageStatus.OUTSIDE_SCOPE,
@@ -1459,7 +1537,7 @@ object SimplexEngine {
                 listOf(ReasonCode.COVERAGE_OUTSIDE_SCOPE_FREQUENCY),
             )
         }
-        val modeEntries = frequencyEntries.filter { emission in it.modes }
+        val modeEntries = frequencyEntries.filter { (entry, _) -> emission in entry.modes }
         if (modeEntries.isEmpty()) {
             return CoverageSelection(
                 CoverageStatus.OUTSIDE_SCOPE,
@@ -1467,7 +1545,7 @@ object SimplexEngine {
                 listOf(ReasonCode.COVERAGE_OUTSIDE_SCOPE_MODE),
             )
         }
-        val applicationEntries = modeEntries.filter { application in it.applications }
+        val applicationEntries = modeEntries.filter { (entry, _) -> application in entry.applications }
         if (applicationEntries.isEmpty()) {
             return CoverageSelection(
                 CoverageStatus.OUTSIDE_SCOPE,
@@ -1475,11 +1553,12 @@ object SimplexEngine {
                 listOf(ReasonCode.COVERAGE_OUTSIDE_SCOPE_APPLICATION),
             )
         }
-        val territoryMatched = mutableListOf<CoverageDeclaration>()
+        val territoryMatched = mutableListOf<Pair<CoverageDeclaration, FrequencyMatch>>()
         var anyTerritoryUnknown = false
-        applicationEntries.forEach { entry ->
+        applicationEntries.forEach { pair ->
+            val entry = pair.first
             when (evaluateTerritory(entry.territorialCondition, operator)) {
-                Tri.TRUE -> territoryMatched += entry
+                Tri.TRUE -> territoryMatched += pair
                 Tri.UNKNOWN -> anyTerritoryUnknown = true
                 Tri.FALSE -> Unit
             }
@@ -1499,18 +1578,19 @@ object SimplexEngine {
                 )
             }
         }
-        val qualificationMatched = mutableListOf<CoverageDeclaration>()
+        val qualificationMatched = mutableListOf<Pair<CoverageDeclaration, FrequencyMatch>>()
         var anyQualificationUnknown = false
-        territoryMatched.forEach { entry ->
+        territoryMatched.forEach { pair ->
+            val entry = pair.first
             val selector = entry.qualificationSelector
             when (selector.kind) {
-                QualificationSelectorKind.ANY -> qualificationMatched += entry
+                QualificationSelectorKind.ANY -> qualificationMatched += pair
                 QualificationSelectorKind.ANY_OF -> {
                     val truths = selector.refs.map {
                         evaluateQualificationRef(it, operator, evaluationDate)
                     }
                     when {
-                        Tri.TRUE in truths -> qualificationMatched += entry
+                        Tri.TRUE in truths -> qualificationMatched += pair
                         truths.all { it == Tri.FALSE } -> Unit
                         else -> anyQualificationUnknown = true
                     }
@@ -1532,10 +1612,18 @@ object SimplexEngine {
                 )
             }
         }
-        val partial = qualificationMatched.any { it.completeness != CoverageCompleteness.EXHAUSTIVE }
+        val matchedDeclarations = qualificationMatched.map { it.first }
+        if (qualificationMatched.any { it.second == FrequencyMatch.BOUNDARY_UNRESOLVED }) {
+            return CoverageSelection(
+                CoverageStatus.UNKNOWN,
+                matchedDeclarations,
+                listOf(ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED),
+            )
+        }
+        val partial = matchedDeclarations.any { it.completeness != CoverageCompleteness.EXHAUSTIVE }
         val status = if (partial) CoverageStatus.CURRENT_PARTIAL else CoverageStatus.CURRENT_QUALIFIED
         val reason = if (partial) ReasonCode.COVERAGE_CURRENT_PARTIAL else ReasonCode.COVERAGE_CURRENT_QUALIFIED
-        return CoverageSelection(status, qualificationMatched, listOf(reason))
+        return CoverageSelection(status, matchedDeclarations, listOf(reason))
     }
 
     private fun determineEligibility(
