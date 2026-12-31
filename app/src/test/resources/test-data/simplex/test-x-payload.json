@@ -1,0 +1,334 @@
+{
+  "sources": [
+    {
+      "id": "TEST.SRC.NOMINAL",
+      "document": "Synthetic nominal simplex fixture",
+      "revision": "v1",
+      "locator": "test-only fixture"
+    },
+    {
+      "id": "TEST.SRC.GUARD",
+      "document": "Synthetic guard and application fixture",
+      "revision": "v1",
+      "locator": "test-only fixture"
+    },
+    {
+      "id": "TEST.SRC.POWER",
+      "document": "Synthetic power obligation fixture",
+      "revision": "v1",
+      "locator": "test-only fixture"
+    },
+    {
+      "id": "TEST.SRC.SPECTRUM",
+      "document": "Synthetic occupied-spectrum obligation fixture",
+      "revision": "v1",
+      "locator": "test-only fixture"
+    }
+  ],
+  "coverage": [
+    {
+      "id": "COV.MAIN",
+      "jurisdictionId": "TEST.X",
+      "subareaId": null,
+      "frequencyIntervals": [
+        {
+          "lowHz": 1000,
+          "lowInclusive": true,
+          "highHz": 1600,
+          "highInclusive": false
+        }
+      ],
+      "modes": ["ANALOG_FM"],
+      "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+      "qualificationSelector": {
+        "kind": "ANY",
+        "refs": []
+      },
+      "territorialCondition": "DOMESTIC",
+      "dimensions": ["ATTRIBUTION", "PRIVILEGE", "EMISSION", "APPLICATION", "CONDITIONS"],
+      "completeness": "EXHAUSTIVE",
+      "absenceSemantics": "UNKNOWN",
+      "sourceRefs": ["TEST.SRC.NOMINAL"]
+    },
+    {
+      "id": "COV.PARTIAL",
+      "jurisdictionId": "TEST.X",
+      "subareaId": null,
+      "frequencyIntervals": [
+        {
+          "lowHz": 1600,
+          "lowInclusive": true,
+          "highHz": 2000,
+          "highInclusive": false
+        }
+      ],
+      "modes": ["ANALOG_FM"],
+      "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+      "qualificationSelector": {
+        "kind": "ANY",
+        "refs": []
+      },
+      "territorialCondition": "DOMESTIC",
+      "dimensions": ["ATTRIBUTION", "PRIVILEGE", "EMISSION", "APPLICATION", "CONDITIONS"],
+      "completeness": "PARTIAL",
+      "absenceSemantics": "UNKNOWN",
+      "sourceRefs": ["TEST.SRC.NOMINAL"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "R.ATTR.ALLOW",
+      "dimension": "ATTRIBUTION",
+      "effect": "ALLOW",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.NOMINAL"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1000,
+            "lowInclusive": true,
+            "highHz": 1600,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.PRIV.ALLOW.Q1",
+      "dimension": "PRIVILEGE",
+      "effect": "ALLOW",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.NOMINAL"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1000,
+            "lowInclusive": true,
+            "highHz": 1600,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "ANY_OF",
+          "refs": [
+            {
+              "issuerJurisdictionId": "TEST.X",
+              "qualificationId": "Q1"
+            }
+          ]
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.EMIT.ALLOW",
+      "dimension": "EMISSION",
+      "effect": "ALLOW",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.NOMINAL"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1000,
+            "lowInclusive": true,
+            "highHz": 1600,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.APPS.ALLOW",
+      "dimension": "APPLICATION",
+      "effect": "ALLOW",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.NOMINAL"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1100,
+            "lowInclusive": true,
+            "highHz": 1300,
+            "highInclusive": false
+          },
+          {
+            "lowHz": 1300,
+            "lowInclusive": true,
+            "highHz": 1500,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.APPS.DENY.GUARD",
+      "dimension": "APPLICATION",
+      "effect": "DENY",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.GUARD"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1500,
+            "lowInclusive": true,
+            "highHz": 1510,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.APPS.DENY.SATELLITE",
+      "dimension": "APPLICATION",
+      "effect": "DENY",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.GUARD"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1510,
+            "lowInclusive": true,
+            "highHz": 1600,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.COND.REQUIRE",
+      "dimension": "CONDITIONS",
+      "effect": "REQUIRE",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.NOMINAL"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1000,
+            "lowInclusive": true,
+            "highHz": 1600,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.POWER.REQUIRE",
+      "dimension": "POWER",
+      "effect": "REQUIRE",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.POWER"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1100,
+            "lowInclusive": true,
+            "highHz": 1500,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    },
+    {
+      "id": "R.SPECTRUM.REQUIRE",
+      "dimension": "OCCUPIED_SPECTRUM",
+      "effect": "REQUIRE",
+      "binding": "BINDING",
+      "sourceRefs": ["TEST.SRC.SPECTRUM"],
+      "scope": {
+        "jurisdictionId": "TEST.X",
+        "subareaId": null,
+        "frequencyIntervals": [
+          {
+            "lowHz": 1100,
+            "lowInclusive": true,
+            "highHz": 1500,
+            "highInclusive": false
+          }
+        ],
+        "modes": ["ANALOG_FM"],
+        "applications": ["SIMPLEX_CONVERSATION", "CALLING"],
+        "qualificationRequirement": {
+          "kind": "UNRESTRICTED",
+          "refs": []
+        },
+        "territorialCondition": "DOMESTIC",
+        "requiredConditions": []
+      }
+    }
+  ]
+}

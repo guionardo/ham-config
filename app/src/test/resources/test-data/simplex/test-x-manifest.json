@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "rulesetId": "TEST.X",
+  "revision": "1",
+  "releaseChannel": "TEST_FIXTURE",
+  "qualificationStatus": "QUALIFIED",
+  "editorialStatus": "CURRENT",
+  "jurisdictions": [
+    "TEST.X"
+  ],
+  "effectiveFrom": "2026-01-01",
+  "effectiveTo": null,
+  "reviewedAt": "2026-12-31",
+  "reviewDueAt": "2027-12-31",
+  "sourceRefs": [
+    "TEST.SRC.NOMINAL",
+    "TEST.SRC.GUARD",
+    "TEST.SRC.POWER",
+    "TEST.SRC.SPECTRUM"
+  ],
+  "payloadSha256": "1db9bd296abf38f5fd336b40007bd1343a07f1c34eb89d45bbdf6fde96c718ef"
+}
