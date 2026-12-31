@@ -88,7 +88,7 @@ private fun backlightLabel(seconds: Int): String =
 
 @Composable
 private fun SquelchControl(field: RadioSettingField, enabled: Boolean, onUpdate: (Int) -> Unit) {
-    var level by remember(field) { mutableIntStateOf(field.value) }
+    var level by remember(field, enabled) { mutableIntStateOf(field.value) }
     val range = field.minValue..field.maxValue
     Column {
         Row(modifier = Modifier.fillMaxWidth()) {

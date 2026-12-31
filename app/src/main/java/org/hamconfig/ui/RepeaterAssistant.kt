@@ -164,25 +164,28 @@ internal fun RepeaterAssistant(
                         }
                     }
                     HorizontalDivider()
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-                        if (step != Step.FREQUENCY) {
-                            TextButton(onClick = ::back) { Text(stringResource(R.string.guide_back)) }
-                        }
-                        Button(
-                            enabled = !busy && canAdvance,
-                            onClick = {
-                                when (step) {
-                                    Step.FREQUENCY -> step = Step.ACCESS
-                                    Step.ACCESS -> step = Step.REVIEW
-                                    Step.REVIEW -> analysis.candidate?.let(onSave)
-                                }
-                            },
+                    key(step) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.End,
                         ) {
-                            Text(stringResource(if (review) R.string.action_save_repeater else R.string.guide_next))
+                            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                            if (step != Step.FREQUENCY) {
+                                TextButton(onClick = ::back) { Text(stringResource(R.string.guide_back)) }
+                            }
+                            Button(
+                                enabled = !busy && canAdvance,
+                                onClick = {
+                                    when (step) {
+                                        Step.FREQUENCY -> step = Step.ACCESS
+                                        Step.ACCESS -> step = Step.REVIEW
+                                        Step.REVIEW -> analysis.candidate?.let(onSave)
+                                    }
+                                },
+                            ) {
+                                val label = if (step == Step.REVIEW) R.string.action_save_repeater else R.string.guide_next
+                                Text(stringResource(label))
+                            }
                         }
                     }
                 }
