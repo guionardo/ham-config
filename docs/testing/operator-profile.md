@@ -90,7 +90,8 @@ restart, cancel, failure, retry, incompatible data and clear;
 `OperatorPrivacyBoundaryTest` covers source/storage boundaries. The helper
 tests pass with
 `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'` (9
-tests). Device scenarios, screenshots and real limitations (API 26, TalkBack
-announcements, English runtime locale, cloud/D2D restore and IME/autofill) are
-recorded in the [UI protocol](android-ui-validation.md) and
+tests). Device and API 26 emulator scenarios, screenshots and real limitations
+(TalkBack announcements, physical en-US locale, API 26 hardware scope,
+cloud/D2D restore and IME/autofill) are recorded in the
+[UI protocol](android-ui-validation.md) and
 [evidence matrix](../screenshots/operator-profile/README.md).

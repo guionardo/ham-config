@@ -8,17 +8,22 @@
   had no source changes beyond this commit; during capture only the
   screenshot/evidence files in this directory were uncommitted and were
   committed after qualification.
-- Device: Redmi Note 9S (Mi 9S global), Android 12 / API 31, app 0.1.0 (1),
-  1080×2400 physical, 440 dpi, pt-BR. It is not an emulator and no radio was
-  programmed.
+- Physical device: Redmi Note 9S (Mi 9S global), Android 12 / API 31, app
+  0.1.0 (1), 1080×2400 physical, 440 dpi, pt-BR. No radio was programmed.
+- API 26 emulator: disposable headless AOSP x86 AVD `ham36-api26`, Android
+  8.0 / API 26, app 0.1.0 (1), default en-US then changed to pt-BR in the
+  emulator. Display was 320×640 at 160 dpi with `wm size 540x960` / `wm
+  density 240` overrides; `screencap` PNGs are 320×640. The AVD was deleted
+  after qualification.
 - Installed debug APK SHA-256:
   `b0f16140b4e5691ce168d9790ab2ac94aea4e8d9c2baa09eb96d2b09c0b31a46`;
-  the same hash was verified on device at `/data/app/.../base.apk`.
+  the same hash was verified on the physical device and at the emulator's
+  `/data/app/.../base.apk`.
 - Release unsigned APK SHA-256:
   `972c81245851ad48ca4864510169a0b343240651e0352cea46ecc46b0fc14b3d`.
-- Synthetic data only: profile values `test1`/`test1X`/`TEST1X` and
-  `SYNTH1`, all made up for testing; no real station callsigns were entered.
-  Radio data came from the existing synthetic test backup
+- Synthetic data only: profile values `test1`/`test1X`/`TEST1X`, `SYNTH1`
+  and `SYNTH2`, all made up for testing; no real station callsigns were
+  entered. Physical radio data came from the existing synthetic test backup
   `uv5r-20261230-214155-bee2d7fe.img` loaded for local editing only; no
   radio write, backup deletion, app data clear or CSV left behind.
 
@@ -29,12 +34,13 @@
 238 JVM tests in each debug and release variant, 0 failures, 0 errors,
 0 skipped. `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'`
 passed 9 tests. All linked PNGs were produced by
-`scripts/capture-ui.sh capture --serial 192.168.1.12:37007` with focus and
-stable-hierarchy checks before and after capture, then visually inspected
-before `publish --visual-confirmed`. The helper's title check requires the
-dialog title to be visible, so lower fields in the landscape and large-text
-views were checked by scrolling and UIAutomator hierarchy inspection rather
-than by hiding the title in the image.
+`scripts/capture-ui.sh capture` (serial `192.168.1.12:37007` on the physical
+device, `emulator-5556` on API 26) with focus and stable-hierarchy checks
+before and after capture, then visually inspected before `publish
+--visual-confirmed`. The helper's title check requires the dialog title to be
+visible, so lower fields in the landscape, API 26 and large-text views were
+checked by scrolling and UIAutomator hierarchy inspection rather than by
+hiding the title in the image.
 
 ## UI evidence matrix
 
@@ -48,8 +54,11 @@ than by hiding the title in the image.
 | Compact dark, unsaved declaration | Dark theme, same synthetic BR/BR domestic class B declaration with both statuses `Vigente`; retained after light/dark and rotation changes | [compact-dark-operator-declaration.png](compact-dark-operator-declaration.png) | Hierarchy + visual | Pass |
 | Wide light, landscape phone | Adaptive rail visible behind dialog; dialog is centered with max width; top of scrollable declaration shows `Brasil`, `SYNTH1`, `Classe COER declarada · B` | [wide-light-operator-declaration.png](wide-light-operator-declaration.png) | Hierarchy + visual | Pass (top viewport; lower fields verified after scroll) |
 | Wide dark, landscape phone | Dark wide layout, same declaration; top viewport legible with good contrast | [wide-dark-operator-declaration.png](wide-dark-operator-declaration.png) | Hierarchy + visual | Pass (top viewport; lower fields verified after scroll) |
+| API 26 compact light, English, empty profile | `Operator profile` dialog in en-US; unspecified issuer/territory/status; localized English labels | [compact-light-operator-api26-empty.png](compact-light-operator-api26-empty.png) | Hierarchy + visual | Pass |
+| API 26 compact light, English, saved profile | Persisted `SYNTH2`, Brazil / class B / `Current` credential / `Domestic`; `Last confirmed on 2026-12-31` | [compact-light-operator-api26-saved.png](compact-light-operator-api26-saved.png) | Hierarchy + visual + scroll check | Pass (scroll viewport shows top fields; lower fields/buttons reachable by scrolling) |
+| API 26 compact light, pt-BR, empty profile | Menu entry `Perfil do operador`; Portuguese dialog labels with `Não informado`; surrounding app navigation remains English | [compact-light-operator-api26-ptbr-empty.png](compact-light-operator-api26-ptbr-empty.png) | Hierarchy + visual | Pass |
 
-## Behavioral checks observed on device
+## Behavioral checks observed on physical device and API 26 emulator
 
 - **Return to originating editor:** Opened from More options while the
   Channel 012 editor had unsaved `TALK12` → `TALK12X`; after Cancel the same
@@ -100,6 +109,22 @@ than by hiding the title in the image.
   announcements and complete focus order were **not verified**. TalkBack was
   disabled afterwards (`enabled_accessibility_services=null`,
   `accessibility_enabled=0`).
+- **API 26 English flow:** On the AOSP x86 API 26 emulator, first-use callsign
+  entry `SYNTH2` showed no warning. Selecting Brazil, class B, credential
+  `Current`, local operation Brazil, `Domestic`, station license `Current` and
+  saving created `no_backup/operator.bin`. Reopening showed `Last confirmed on
+  2026-12-31` and the saved values. Appending `X` (`SYNTH2X`) reset station
+  license to `Unspecified`, kept COER B / credential `Current` / issuer /
+  operation / context, and displayed `The callsign changed. Confirm the
+  station license and authorization status again before saving.` Back/Cancel
+  preserved saved `SYNTH2`. `Clear profile` showed the English confirmation
+  and removed `no_backup/operator.bin`.
+- **API 26 pt-BR:** After changing only the emulator locale to pt-BR, the
+  menu entry `Perfil do operador` and dialog labels appeared in Portuguese
+  (`País de emissão da habilitação`, `Indicativo da estação (opcional)`,
+  `Não informado`); surrounding app navigation remains English as in the
+  existing localization scope. No radio/USB hardware is available on this
+  emulator, so no hardware or backup claims are made for it.
 
 ## Privacy checks on device
 
@@ -132,16 +157,17 @@ than by hiding the title in the image.
 
 ## Not tested or remaining gaps
 
-- **API 26:** No emulator is installed in the environment. Installing
-  `emulator` plus `system-images;android-26;default;x86` was attempted, but
-  the API 26 x86 system image alone unpacked to 3.2 GB and the download failed
-  with no space (4.2 GB free); the partial image was removed. Runtime
-  qualification on API 26 remains unverified (minSdk is 26 and JVM tests pass).
-- **English runtime locale:** Device is pt-BR and `cmd locale` is unavailable
-  on this Android 12 build. Both `values/operator.xml` and
-  `values-pt-rBR/operator.xml` have the same 28 keys in the same order and
-  the English resources compile, but en-US runtime screen/accessibility
-  rendering was not qualified on device.
+- **English on physical device:** The physical device is pt-BR and `cmd
+  locale` is unavailable on this Android 12 build. English runtime was
+  qualified on the API 26 en-US emulator (menu and dialog labels); pt-BR
+  runtime was qualified on the physical device and API 26. Both
+  `values/operator.xml` and `values-pt-rBR/operator.xml` have the same 28
+  keys in the same order. Surrounding existing screens/navigation outside the
+  operator menu/dialog remain English where not otherwise translated.
+- **API 26 scope:** API 26 emulator qualification covered the operator profile
+  flow only; the headless AOSP emulator has no USB radio, backup fixtures or
+  GMS keyboard/autofill/TalkBack. Hardware, backup and TalkBack findings still
+  come only from the physical API 31 device.
 - **TalkBack spoken output/full traversal** and cloud/D2D restore are
   unverified as described above.
 - No physical radio or RF operation was performed; #37 engine and #38
@@ -149,9 +175,11 @@ than by hiding the title in the image.
 
 ## Restored device state
 
-After qualification the device was restored to automatic rotation
+After qualification the physical device was restored to automatic rotation
 (`accelerometer_rotation=1`, `user_rotation=0`), light night mode (`night
 no`), `font_scale=1.0`, no accessibility service enabled, and app profile
 removed (`no_backup` empty). The synthetic test backup remains untouched and
 the temporary exported CSV was removed. The app was left after a fresh
-launch with no saved operator profile.
+launch with no saved operator profile. The disposable API 26 emulator was
+stopped and its AVD deleted; the physical device was not changed during the
+API 26 rerun.
