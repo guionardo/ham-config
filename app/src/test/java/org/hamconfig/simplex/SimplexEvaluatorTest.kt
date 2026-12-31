@@ -205,6 +205,44 @@ class SimplexEvaluatorTest {
         assertEquals(CredentialConfidence.INVALID, invalid.credentialContext.confidence)
         assertEquals(SuggestionEligibility.NOT_ELIGIBLE, invalid.eligibility)
 
+        val validDeclaration = QualificationDeclaration(
+            issuerJurisdictionId = "TEST.X",
+            qualificationId = "Q1",
+            evidenceKind = EvidenceKind.DECLARED,
+            status = CredentialStatus.DECLARED_VALID,
+            validity = ValidityKnowledge.Indeterminate,
+        )
+        val invalidDeclaration = validDeclaration.copy(status = CredentialStatus.INVALID)
+        val conflicting = SimplexFixtures.defaultOperator().copy(
+            qualifications = listOf(validDeclaration, invalidDeclaration),
+        )
+        val conflictResult = evaluate(1200, operator = conflicting)
+        assertEquals(CredentialConfidence.UNKNOWN, conflictResult.credentialContext.confidence)
+        assertFalse(conflictResult.credentialContext.credentialSufficient)
+        assertTrue(ReasonCode.CREDENTIAL_DECLARATION_CONFLICT in conflictResult.reasons)
+        assertTrue(conflictResult.eligibility != SuggestionEligibility.ELIGIBLE)
+        assertTrue(conflictResult.findings.none {
+            it.dimension == RuleDimension.PRIVILEGE && it.status == FindingStatus.PASS
+        })
+        val conflictingExpired = SimplexFixtures.defaultOperator().copy(
+            qualifications = listOf(
+                validDeclaration,
+                validDeclaration.copy(status = CredentialStatus.EXPIRED),
+            ),
+        )
+        val conflictExpiredResult = evaluate(1200, operator = conflictingExpired)
+        assertEquals(CredentialConfidence.UNKNOWN, conflictExpiredResult.credentialContext.confidence)
+        assertTrue(ReasonCode.CREDENTIAL_DECLARATION_CONFLICT in conflictExpiredResult.reasons)
+        assertTrue(conflictExpiredResult.eligibility != SuggestionEligibility.ELIGIBLE)
+        val conflictingSuggest = SimplexEngine.suggest(
+            SimplexFixtures.query(operator = conflicting),
+            snapshot,
+        )
+        assertEquals(SearchStatus.UNAVAILABLE, conflictingSuggest.status)
+        assertTrue(conflictingSuggest.candidates.isEmpty())
+        assertTrue(ReasonCode.CREDENTIAL_DECLARATION_CONFLICT in conflictingSuggest.reasons)
+        assertTrue(ReasonCode.SEARCH_CREDENTIAL_OR_CONTEXT_INSUFFICIENT in conflictingSuggest.reasons)
+
         val stationUnknown = evaluate(
             1200,
             operator = SimplexFixtures.defaultOperator(
@@ -807,7 +845,7 @@ class SimplexEvaluatorTest {
     }
 
     @Test
-    fun replayPreservesOriginalSnapshotWhileWithdrawalBlocksLiveAndPastDateUse() {
+    fun replayPreservesOriginalSnapshotWhileWithdrawalBlocksTestAndPastDateUse() {
         val original = SimplexEngine.evaluate(
             SimplexFixtures.request(
                 1200,
@@ -828,35 +866,99 @@ class SimplexEvaluatorTest {
         assertEquals(EvaluationPurpose.REPLAY, replay.purpose)
 
         val withdrawn = snapshot.copy(
-            manifest = snapshot.manifest.copy(
-                releaseChannel = PolicyReleaseChannel.PRODUCTION,
-                editorialStatus = PolicyEditorialStatus.WITHDRAWN,
-            ),
-            activation = PolicyActivation.PRODUCTION,
+            manifest = snapshot.manifest.copy(editorialStatus = PolicyEditorialStatus.WITHDRAWN),
         )
-        val liveWithdrawn = SimplexEngine.evaluate(
+        val withdrawnTest = SimplexEngine.evaluate(
             SimplexFixtures.request(
                 1200,
-                context = SimplexFixtures.evaluationContext(purpose = EvaluationPurpose.LIVE),
+                context = SimplexFixtures.evaluationContext(purpose = EvaluationPurpose.TEST),
             ),
             withdrawn,
         )
-        assertEquals(CoverageStatus.WITHDRAWN, liveWithdrawn.coverage.status)
-        assertEquals(SuggestionEligibility.UNAVAILABLE, liveWithdrawn.eligibility)
-        assertTrue(liveWithdrawn.findings.none { it.status == FindingStatus.PASS })
+        assertEquals(CoverageStatus.WITHDRAWN, withdrawnTest.coverage.status)
+        assertEquals(SuggestionEligibility.UNAVAILABLE, withdrawnTest.eligibility)
+        assertTrue(withdrawnTest.findings.none { it.status == FindingStatus.PASS })
 
         val pastDateWithdrawn = SimplexEngine.evaluate(
             SimplexFixtures.request(
                 1200,
                 context = SimplexFixtures.evaluationContext(
                     date = LocalDate.parse("2026-06-01"),
-                    purpose = EvaluationPurpose.LIVE,
+                    purpose = EvaluationPurpose.TEST,
                 ),
             ),
             withdrawn,
         )
         assertEquals(CoverageStatus.WITHDRAWN, pastDateWithdrawn.coverage.status)
         assertEquals(SuggestionEligibility.UNAVAILABLE, pastDateWithdrawn.eligibility)
+    }
+
+    @Test
+    fun promotedTestSnapshotCannotProduceLiveEligibilityOrRecommendations() {
+        val promoted = snapshot.copy(
+            manifest = snapshot.manifest.copy(
+                releaseChannel = PolicyReleaseChannel.PRODUCTION,
+                qualificationStatus = PolicyQualificationStatus.QUALIFIED,
+                editorialStatus = PolicyEditorialStatus.CURRENT,
+            ),
+        )
+        assertEquals(PolicyActivation.TEST_ONLY, promoted.activation)
+        val live = SimplexEngine.evaluate(
+            SimplexFixtures.request(
+                1200,
+                context = SimplexFixtures.evaluationContext(purpose = EvaluationPurpose.LIVE),
+            ),
+            promoted,
+        )
+        assertEquals(CoverageStatus.PACKAGE_UNAVAILABLE, live.coverage.status)
+        assertEquals(SuggestionEligibility.UNAVAILABLE, live.eligibility)
+        assertTrue(ReasonCode.POLICY_UNAVAILABLE_TEST_ONLY in live.reasons)
+        assertTrue(live.findings.none { it.status == FindingStatus.PASS })
+
+        val liveSuggest = SimplexEngine.suggest(
+            SimplexFixtures.query(
+                context = SimplexFixtures.evaluationContext(purpose = EvaluationPurpose.LIVE),
+            ),
+            promoted,
+        )
+        assertEquals(SearchStatus.UNAVAILABLE, liveSuggest.status)
+        assertTrue(liveSuggest.candidates.isEmpty())
+        assertTrue(ReasonCode.SEARCH_POLICY_UNAVAILABLE in liveSuggest.reasons)
+    }
+
+    @Test
+    fun emptyQualificationContextIsUnknownWhileConfirmedDifferentClassIsMismatch() {
+        val exhaustiveDenyPrivilege = snapshot.copy(
+            coverage = snapshot.coverage.map { coverage ->
+                if (coverage.id == "COV.MAIN") coverage.copy(absenceSemantics = AbsenceSemantics.DENY) else coverage
+            },
+        )
+        val missingContext = SimplexFixtures.defaultOperator().copy(qualifications = emptyList())
+        val missing = evaluate(
+            1200,
+            operator = missingContext,
+            policy = exhaustiveDenyPrivilege,
+        )
+        val missingPrivilege = missing.findings.single { it.dimension == RuleDimension.PRIVILEGE }
+        assertEquals(FindingStatus.UNKNOWN, missingPrivilege.status)
+        assertTrue(missing.findings.any {
+            it.dimension == RuleDimension.PRIVILEGE &&
+                it.reasonCode == ReasonCode.NORMATIVE_QUALIFICATION_UNKNOWN
+        })
+        assertTrue(missing.eligibility != SuggestionEligibility.ELIGIBLE)
+        assertTrue(missing.eligibility != SuggestionEligibility.NOT_ELIGIBLE)
+
+        val differentClass = SimplexFixtures.defaultOperator(qualification = "Q2")
+        val mismatch = evaluate(
+            1200,
+            operator = differentClass,
+            policy = exhaustiveDenyPrivilege,
+        )
+        val mismatchPrivilege = mismatch.findings.single { it.dimension == RuleDimension.PRIVILEGE }
+        assertEquals(FindingStatus.DENY, mismatchPrivilege.status)
+        assertEquals(ReasonCode.NORMATIVE_NO_RULE_IN_EXHAUSTIVE_SCOPE, mismatchPrivilege.reasonCode)
+        assertEquals(NormativeSummary.DENIED, mismatch.normativeSummary)
+        assertEquals(SuggestionEligibility.NOT_ELIGIBLE, mismatch.eligibility)
     }
 
     @Test
@@ -909,9 +1011,8 @@ class SimplexEvaluatorTest {
             sourceRefs = listOf("HF.SRC"),
             payloadSha256 = "0".repeat(64),
         )
-        val hfSnapshot = PolicySnapshot(
+        val hfSnapshot = TestPolicySnapshot(
             manifest = hfManifest,
-            activation = PolicyActivation.TEST_ONLY,
             sources = listOf(PolicySource("HF.SRC", "Synthetic HF class fixture", "v1", "test-only")),
             coverage = listOf(hfCoverage),
             rules = listOf(classARule),

@@ -6,6 +6,7 @@ import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.time.DateTimeException
 import java.time.LocalDate
+import java.util.Collections
 import java.util.Locale
 
 const val SUPPORTED_POLICY_SCHEMA_VERSION: Int = 1
@@ -48,6 +49,7 @@ data class TrustedPolicyRelease(
     val rulesetId: String,
     val revision: String,
     val payloadSha256: String,
+    val manifestSha256: String,
 )
 
 /**
@@ -105,6 +107,7 @@ object SimplexPolicyLoader {
             }
             val payloadJson = parseUtf8Json(payloadBytes, "payload")
             val payload = parsePayload(payloadJson)
+            val manifestSha256 = sha256Hex(manifestBytes)
             val issues = mutableListOf<PolicyLoadIssue>()
             issues += validatePackage(manifest, payload)
             if (production) {
@@ -125,7 +128,8 @@ object SimplexPolicyLoader {
                 val trusted = SimplexProductionTrust.approvedReleases.any { release ->
                     release.rulesetId == manifest.rulesetId &&
                         release.revision == manifest.revision &&
-                        release.payloadSha256 == manifest.payloadSha256
+                        release.payloadSha256 == manifest.payloadSha256 &&
+                        release.manifestSha256 == manifestSha256
                 }
                 if (!trusted) {
                     issues += PolicyLoadIssue(
@@ -144,16 +148,24 @@ object SimplexPolicyLoader {
             if (issues.isNotEmpty()) {
                 return PolicyLoadResult.Rejected(issues.sortedWith(compareBy({ it.path }, { it.code.ordinal })))
             }
-            val activation = if (production) PolicyActivation.PRODUCTION else PolicyActivation.TEST_ONLY
-            PolicyLoadResult.Loaded(
-                PolicySnapshot(
+            val snapshot: PolicySnapshot = if (production) {
+                ValidatedProductionSnapshot(
                     manifest = manifest,
-                    activation = activation,
                     sources = payload.sources.sortedBy { it.id },
                     coverage = payload.coverage,
                     rules = payload.rules,
-                ),
-            )
+                    manifestSha256 = manifestSha256,
+                    approvedPayloadSha256 = actualDigest,
+                )
+            } else {
+                TestPolicySnapshot(
+                    manifest = manifest,
+                    sources = payload.sources.sortedBy { it.id },
+                    coverage = payload.coverage,
+                    rules = payload.rules,
+                )
+            }
+            PolicyLoadResult.Loaded(snapshot)
         } catch (failure: LoadFailure) {
             PolicyLoadResult.Rejected(listOf(failure.issue))
         }
@@ -922,5 +934,110 @@ object SimplexPolicyLoader {
             .digest(bytes)
             .joinToString("") { "%02x".format(Locale.ROOT, it) }
 
+    internal fun isProductionSnapshotIntact(snapshot: PolicySnapshot): Boolean {
+        val production = snapshot as? ValidatedProductionSnapshot ?: return false
+        return production.isIntact()
+    }
+
+    /**
+     * Non-forgeable production snapshot: private nested class, private
+     * constructor, no data-class copy, defensively frozen contents and an
+     * integrity digest recomputed before trusted LIVE use.
+     */
+    private class ValidatedProductionSnapshot(
+        manifest: PolicyManifest,
+        sources: List<PolicySource>,
+        coverage: List<CoverageDeclaration>,
+        rules: List<PolicyRule>,
+        private val manifestSha256: String,
+        private val approvedPayloadSha256: String,
+    ) : PolicySnapshot {
+        override val manifest: PolicyManifest = freezeManifest(manifest)
+        override val sources: List<PolicySource> = freezeList(sources)
+        override val coverage: List<CoverageDeclaration> = freezeList(coverage.map(::freezeCoverage))
+        override val rules: List<PolicyRule> = freezeList(rules.map(::freezeRule))
+        override val activation: PolicyActivation = PolicyActivation.PRODUCTION
+        private val integrityDigest: String = snapshotDigest(
+            manifest = this.manifest,
+            sources = this.sources,
+            coverage = this.coverage,
+            rules = this.rules,
+            manifestSha256 = manifestSha256,
+            payloadSha256 = approvedPayloadSha256,
+        )
+
+        fun isIntact(): Boolean =
+            manifest.payloadSha256 == approvedPayloadSha256 &&
+                integrityDigest == snapshotDigest(
+                    manifest = manifest,
+                    sources = sources,
+                    coverage = coverage,
+                    rules = rules,
+                    manifestSha256 = manifestSha256,
+                    payloadSha256 = approvedPayloadSha256,
+                )
+    }
+
     private class LoadFailure(val issue: PolicyLoadIssue) : Exception(issue.detail)
+}
+
+private fun <T> freezeList(items: List<T>): List<T> =
+    Collections.unmodifiableList(ArrayList(items))
+
+private fun <T> freezeSet(items: Set<T>): Set<T> =
+    Collections.unmodifiableSet(LinkedHashSet(items))
+
+private fun freezeManifest(manifest: PolicyManifest): PolicyManifest = manifest.copy(
+    jurisdictionIds = freezeList(manifest.jurisdictionIds),
+    sourceRefs = freezeList(manifest.sourceRefs),
+)
+
+private fun freezeCoverage(coverage: CoverageDeclaration): CoverageDeclaration = coverage.copy(
+    frequencyIntervalsHz = freezeList(coverage.frequencyIntervalsHz),
+    modes = freezeSet(coverage.modes),
+    applications = freezeSet(coverage.applications),
+    qualificationSelector = coverage.qualificationSelector.copy(
+        refs = freezeList(coverage.qualificationSelector.refs),
+    ),
+    dimensions = freezeSet(coverage.dimensions),
+    sourceRefs = freezeList(coverage.sourceRefs),
+)
+
+private fun freezeRequirement(requirement: QualificationRequirement): QualificationRequirement = when (requirement) {
+    QualificationRequirement.Unrestricted -> requirement
+    is QualificationRequirement.AnyOf -> requirement.copy(refs = freezeList(requirement.refs))
+    is QualificationRequirement.AllOf -> requirement.copy(refs = freezeList(requirement.refs))
+}
+
+private fun freezeRule(rule: PolicyRule): PolicyRule = rule.copy(
+    sourceRefs = freezeList(rule.sourceRefs),
+    scope = rule.scope.copy(
+        frequencyIntervalsHz = freezeList(rule.scope.frequencyIntervalsHz),
+        modes = freezeSet(rule.scope.modes),
+        applications = freezeSet(rule.scope.applications),
+        qualificationRequirement = freezeRequirement(rule.scope.qualificationRequirement),
+        requiredConditions = freezeSet(rule.scope.requiredConditions),
+    ),
+    relations = freezeList(rule.relations),
+)
+
+private fun snapshotDigest(
+    manifest: PolicyManifest,
+    sources: List<PolicySource>,
+    coverage: List<CoverageDeclaration>,
+    rules: List<PolicyRule>,
+    manifestSha256: String,
+    payloadSha256: String,
+): String {
+    val content = buildString {
+        appendLine("manifestSha256=$manifestSha256")
+        appendLine("payloadSha256=$payloadSha256")
+        appendLine("manifest=$manifest")
+        sources.forEach { appendLine("source=$it") }
+        coverage.forEach { appendLine("coverage=$it") }
+        rules.forEach { appendLine("rule=$it") }
+    }
+    return MessageDigest.getInstance("SHA-256")
+        .digest(content.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(Locale.ROOT, it) }
 }

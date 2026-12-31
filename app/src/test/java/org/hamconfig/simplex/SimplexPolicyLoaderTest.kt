@@ -45,11 +45,13 @@ class SimplexPolicyLoaderTest {
 
     @Test
     fun productionLoaderRejectsFlaggedFixtureWithoutTrustedRelease() {
+        assertTrue(SimplexProductionTrust.approvedReleases.isEmpty())
         val payload = SimplexFixtures.payloadBytes()
         val manifest = SimplexFixtures.manifestText()
             .replace("\"releaseChannel\": \"TEST_FIXTURE\"", "\"releaseChannel\": \"PRODUCTION\"")
             .toByteArray()
         val result = SimplexPolicyLoader.loadForProduction(payload, manifest)
+        assertFalse(result is PolicyLoadResult.Loaded)
         val rejected = result as PolicyLoadResult.Rejected
         assertTrue(rejected.issues.any { it.code == PolicyLoadIssueCode.UNTRUSTED_RELEASE })
     }

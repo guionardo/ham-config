@@ -237,6 +237,7 @@ enum class ReasonCode {
     CREDENTIAL_VERIFIED_VALID,
     CREDENTIAL_INFERRED_ONLY,
     CREDENTIAL_UNKNOWN,
+    CREDENTIAL_DECLARATION_CONFLICT,
     CREDENTIAL_EXPIRED,
     CREDENTIAL_INVALID,
     CONTEXT_MISSING,
@@ -456,15 +457,36 @@ data class PolicyManifest(
     val payloadSha256: String,
 )
 
-data class PolicySnapshot(
-    val manifest: PolicyManifest,
-    val activation: PolicyActivation,
-    val sources: List<PolicySource>,
-    val coverage: List<CoverageDeclaration>,
-    val rules: List<PolicyRule>,
-) {
+/**
+ * A policy snapshot is either an explicitly unvalidated test fixture snapshot or
+ * a validated production snapshot that can only be created by
+ * [SimplexPolicyLoader] from an allowlisted release. Test snapshots cannot be
+ * promoted to production through copying or manifest metadata changes.
+ */
+sealed interface PolicySnapshot {
+    val manifest: PolicyManifest
+    val activation: PolicyActivation
+    val sources: List<PolicySource>
+    val coverage: List<CoverageDeclaration>
+    val rules: List<PolicyRule>
+
     val evaluationFingerprint: String
         get() = "${manifest.rulesetId}:${manifest.revision}:${manifest.payloadSha256}"
+}
+
+/**
+ * Test-only snapshot used by synthetic fixtures. It is always TEST_ONLY even if
+ * its manifest metadata claims a production channel; LIVE evaluation checks the
+ * sealed snapshot implementation, not these public-looking fields.
+ */
+data class TestPolicySnapshot(
+    override val manifest: PolicyManifest,
+    override val sources: List<PolicySource>,
+    override val coverage: List<CoverageDeclaration>,
+    override val rules: List<PolicyRule>,
+) : PolicySnapshot {
+    override val activation: PolicyActivation
+        get() = PolicyActivation.TEST_ONLY
 }
 
 sealed interface ValidityKnowledge {

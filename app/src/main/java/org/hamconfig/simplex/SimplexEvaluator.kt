@@ -404,47 +404,11 @@ object SimplexEngine {
             else -> Unit
         }
 
-        val rasterResult = selectNormativeRaster(snapshot, query)
-        if (rasterResult.conflict) {
-            return emptyPage(
-                query,
-                snapshot,
-                SearchStatus.UNAVAILABLE,
-                listOf(ReasonCode.NORMATIVE_RASTER_CONFLICT, ReasonCode.SEARCH_POLICY_UNAVAILABLE),
-            )
-        }
-        val iterationGrid: SearchGrid
-        if (rasterResult.raster != null) {
-            val rasterGrid = SearchGrid(
-                originHz = rasterResult.raster.originHz,
-                stepHz = rasterResult.raster.stepHz,
-            )
-            when (val intersection = intersectGrids(query.technicalGrid, rasterGrid)) {
-                is GridIntersection.Overflow -> {
-                    return emptyPage(
-                        query,
-                        snapshot,
-                        SearchStatus.INVALID_QUERY,
-                        listOf(ReasonCode.SEARCH_RANGE_OVERFLOW),
-                    )
-                }
-                GridIntersection.Incompatible -> {
-                    return emptyPage(
-                        query,
-                        snapshot,
-                        SearchStatus.COMPLETE,
-                        listOf(
-                            ReasonCode.SEARCH_COMPLETE,
-                            ReasonCode.SEARCH_INCOMPATIBLE_GRIDS,
-                            ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES,
-                        ),
-                    )
-                }
-                is GridIntersection.Intersection -> iterationGrid = intersection.grid
-            }
-        } else {
-            iterationGrid = query.technicalGrid
-        }
+        // Candidate enumeration always follows the explicit technical grid and
+        // uses the same evaluator as point evaluation. Normative raster rules,
+        // including REPLACES/exception chains and scoped rasters, are applied
+        // per candidate instead of being prefiltered across the whole query.
+        val iterationGrid = query.technicalGrid
 
         val fingerprint = searchFingerprint(query, snapshot)
         val cursor = query.cursor
@@ -686,9 +650,10 @@ object SimplexEngine {
     ): PolicyAssessment {
         val manifest = snapshot.manifest
         if (context.purpose == EvaluationPurpose.LIVE) {
-            if (snapshot.activation != PolicyActivation.PRODUCTION ||
-                manifest.releaseChannel != PolicyReleaseChannel.PRODUCTION
-            ) {
+            val trustedProduction = SimplexPolicyLoader.isProductionSnapshotIntact(snapshot) &&
+                snapshot.activation == PolicyActivation.PRODUCTION &&
+                manifest.releaseChannel == PolicyReleaseChannel.PRODUCTION
+            if (!trustedProduction) {
                 return PolicyAssessment(
                     CoverageStatus.PACKAGE_UNAVAILABLE,
                     listOf(ReasonCode.POLICY_UNAVAILABLE_TEST_ONLY),
@@ -771,15 +736,26 @@ object SimplexEngine {
             credentialReason = ReasonCode.CREDENTIAL_MISSING
         } else {
             val declarations = operator.qualifications
-            val verifiedUsable = declarations.any {
-                evaluateQualificationDeclaration(it, evaluationDate) == Tri.TRUE &&
-                    it.evidenceKind == EvidenceKind.VERIFIED &&
-                    it.status == CredentialStatus.VERIFIED_VALID
+            val grouped = declarations.groupBy { it.ref }
+            val hasConflict = grouped.values.any { group ->
+                val statuses = group.map { evaluateQualificationDeclaration(it, evaluationDate) }.toSet()
+                Tri.TRUE in statuses && Tri.FALSE in statuses
             }
-            val declaredUsable = declarations.any {
-                evaluateQualificationDeclaration(it, evaluationDate) == Tri.TRUE &&
+            val usableGroups = grouped.values.filter { group ->
+                val statuses = group.map { evaluateQualificationDeclaration(it, evaluationDate) }
+                statuses.isNotEmpty() && statuses.all { it == Tri.TRUE }
+            }
+            val verifiedUsable = usableGroups.any { group ->
+                group.any {
+                    it.evidenceKind == EvidenceKind.VERIFIED &&
+                        it.status == CredentialStatus.VERIFIED_VALID
+                }
+            }
+            val declaredUsable = usableGroups.any { group ->
+                group.any {
                     it.evidenceKind == EvidenceKind.DECLARED &&
-                    it.status == CredentialStatus.DECLARED_VALID
+                        it.status == CredentialStatus.DECLARED_VALID
+                }
             }
             val effectivelyExpired = declarations.any { declaration ->
                 declaration.status == CredentialStatus.EXPIRED ||
@@ -791,6 +767,10 @@ object SimplexEngine {
                         evaluationDate > declaration.validity.date)
             }
             when {
+                hasConflict -> {
+                    confidence = CredentialConfidence.UNKNOWN
+                    credentialReason = ReasonCode.CREDENTIAL_DECLARATION_CONFLICT
+                }
                 verifiedUsable -> {
                     confidence = CredentialConfidence.VERIFIED
                     credentialReason = ReasonCode.CREDENTIAL_VERIFIED_VALID
@@ -862,15 +842,21 @@ object SimplexEngine {
         evaluationDate: LocalDate,
     ): Tri {
         if (operator == null) return Tri.UNKNOWN
+        // An empty qualification set is a missing qualification context, not
+        // proof that the operator is known to lack the required class.
+        if (operator.qualifications.isEmpty()) return Tri.UNKNOWN
         val matches = operator.qualifications.filter {
             it.issuerJurisdictionId == ref.issuerJurisdictionId &&
                 it.qualificationId == ref.qualificationId
         }
+        // Non-empty declarations for other classes are a confirmed mismatch.
         if (matches.isEmpty()) return Tri.FALSE
         val truths = matches.map { evaluateQualificationDeclaration(it, evaluationDate) }
+        // Contradictory or unresolved declarations for the same issuer/class
+        // stay UNKNOWN; TRUE never wins over a simultaneous FALSE/UNKNOWN.
         return when {
-            Tri.TRUE in truths -> Tri.TRUE
-            Tri.FALSE in truths -> Tri.FALSE
+            truths.all { it == Tri.TRUE } -> Tri.TRUE
+            truths.all { it == Tri.FALSE } -> Tri.FALSE
             else -> Tri.UNKNOWN
         }
     }
@@ -1743,121 +1729,6 @@ object SimplexEngine {
     ): List<String> = sourceRefs.distinct()
         .mapNotNull { id -> sourceRevisions[id]?.let { revision -> "$id@$revision" } }
         .sorted()
-
-    private data class RasterSelection(
-        val raster: NominalRaster? = null,
-        val conflict: Boolean = false,
-    )
-
-    private fun selectNormativeRaster(
-        snapshot: PolicySnapshot,
-        query: SimplexSuggestQuery,
-    ): RasterSelection {
-        val operator = query.operator ?: return RasterSelection()
-        val rules = snapshot.rules.filter { it.dimension == RuleDimension.RASTER }
-        val applicableRasters = mutableSetOf<NominalRaster>()
-        var conflict = false
-        rules.forEach { rule ->
-            val raster = rule.nominalRaster ?: return@forEach
-            if (rule.scope.jurisdictionId != operator.operatingJurisdictionId) return@forEach
-            if (!rule.scope.frequencyIntervalsHz.any { it.overlaps(query.range) }) return@forEach
-            if (query.emission !in rule.scope.modes) return@forEach
-            if (query.application !in rule.scope.applications) return@forEach
-            if (matchSubarea(rule.scope.subareaId, operator.subareaId) == Tri.FALSE) return@forEach
-            if (evaluateQualificationRequirement(
-                    rule.scope.qualificationRequirement,
-                    operator,
-                    query.context.evaluationDate,
-                ) != Tri.TRUE
-            ) {
-                return@forEach
-            }
-            if (evaluateTerritory(rule.scope.territorialCondition, operator) != Tri.TRUE) return@forEach
-            if (evaluateConditions(rule.scope.requiredConditions, operator) != Tri.TRUE) return@forEach
-            if (rule.dependsOnFootprint) return@forEach
-            if (!scopeCoversRange(rule.scope, query.range)) return@forEach
-            if (applicableRasters.isEmpty() || applicableRasters.all { it == raster }) {
-                applicableRasters += raster
-            } else {
-                conflict = true
-            }
-        }
-        return if (conflict) {
-            RasterSelection(conflict = true)
-        } else {
-            RasterSelection(raster = applicableRasters.singleOrNull())
-        }
-    }
-
-    private fun scopeCoversRange(scope: RuleScope, range: FrequencyInterval): Boolean =
-        scope.frequencyIntervalsHz.any { interval ->
-            val lowCovered = range.lowHz > interval.lowHz ||
-                (range.lowHz == interval.lowHz && (!range.lowInclusive || interval.lowInclusive))
-            val highCovered = range.highHz < interval.highHz ||
-                (range.highHz == interval.highHz && (!range.highInclusive || interval.highInclusive))
-            lowCovered && highCovered
-        }
-
-    private sealed interface GridIntersection {
-        data class Intersection(val grid: SearchGrid) : GridIntersection
-
-        data object Incompatible : GridIntersection
-
-        data object Overflow : GridIntersection
-    }
-
-    private fun intersectGrids(first: SearchGrid, second: SearchGrid): GridIntersection {
-        val o1 = BigInteger.valueOf(first.originHz)
-        val s1 = BigInteger.valueOf(first.stepHz)
-        val o2 = BigInteger.valueOf(second.originHz)
-        val s2 = BigInteger.valueOf(second.stepHz)
-        val gcd = s1.gcd(s2)
-        val diff = o2.subtract(o1)
-        if (diff.mod(gcd) != BigInteger.ZERO) return GridIntersection.Incompatible
-        val a1 = s1.divide(gcd)
-        val a2 = s2.divide(gcd)
-        val b = diff.divide(gcd)
-        val lcm = s1.divide(gcd).multiply(s2)
-        if (lcm > BigInteger.valueOf(Long.MAX_VALUE)) return GridIntersection.Overflow
-        val t = if (a2 == BigInteger.ONE) {
-            BigInteger.ZERO
-        } else {
-            val inverse = modInverse(a1, a2) ?: return GridIntersection.Incompatible
-            b.multiply(inverse).mod(a2)
-        }
-        val solution = o1.add(s1.multiply(t))
-        val normalizedOrigin = solution.mod(lcm)
-        val originLong = try {
-            normalizedOrigin.longValueExact()
-        } catch (_: ArithmeticException) {
-            return GridIntersection.Overflow
-        }
-        val stepLong = try {
-            lcm.longValueExact()
-        } catch (_: ArithmeticException) {
-            return GridIntersection.Overflow
-        }
-        if (stepLong <= 0L) return GridIntersection.Overflow
-        return GridIntersection.Intersection(SearchGrid(originLong, stepLong))
-    }
-
-    private fun modInverse(value: BigInteger, modulus: BigInteger): BigInteger? {
-        var oldR = value.mod(modulus)
-        var r = modulus
-        var oldS = BigInteger.ONE
-        var s = BigInteger.ZERO
-        while (r != BigInteger.ZERO) {
-            val quotient = oldR.divide(r)
-            val nextR = oldR.subtract(quotient.multiply(r))
-            oldR = r
-            r = nextR
-            val nextS = oldS.subtract(quotient.multiply(s))
-            oldS = s
-            s = nextS
-        }
-        if (oldR != BigInteger.ONE) return null
-        return oldS.mod(modulus)
-    }
 
     private data class GridIndexRange(
         val first: BigInteger,

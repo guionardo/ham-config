@@ -17,10 +17,10 @@ object SimplexFixtures {
 
     fun manifestText(): String = manifestBytes().toString(Charsets.UTF_8)
 
-    fun snapshot(): PolicySnapshot {
+    fun snapshot(): TestPolicySnapshot {
         val result = SimplexPolicyLoader.loadTestFixture(payloadBytes(), manifestBytes())
         return when (result) {
-            is PolicyLoadResult.Loaded -> result.snapshot
+            is PolicyLoadResult.Loaded -> result.snapshot as TestPolicySnapshot
             is PolicyLoadResult.Rejected -> error("fixture rejected: ${result.issues}")
         }
     }
@@ -151,15 +151,13 @@ object SimplexFixtures {
     )
 
     fun snapshotWith(
-        base: PolicySnapshot = snapshot(),
+        base: TestPolicySnapshot = snapshot(),
         rules: List<PolicyRule>? = null,
         coverage: List<CoverageDeclaration>? = null,
         manifest: PolicyManifest? = null,
         sources: List<PolicySource>? = null,
-        activation: PolicyActivation? = null,
-    ): PolicySnapshot = base.copy(
+    ): TestPolicySnapshot = base.copy(
         manifest = manifest ?: base.manifest,
-        activation = activation ?: base.activation,
         sources = sources ?: base.sources,
         coverage = coverage ?: base.coverage,
         rules = rules ?: base.rules,

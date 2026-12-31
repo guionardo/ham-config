@@ -138,12 +138,11 @@ class SimplexConfigurationAdapterTest {
                 sourceRefs = listOf("TEST.SRC.ONE"),
             )
         }
-        val policy = PolicySnapshot(
+        val policy = TestPolicySnapshot(
             manifest = baseManifest.copy(
                 jurisdictionIds = listOf("TEST.X"),
                 sourceRefs = listOf("TEST.SRC.ONE"),
             ),
-            activation = PolicyActivation.TEST_ONLY,
             sources = listOf(source),
             coverage = listOf(coverage),
             rules = rules,

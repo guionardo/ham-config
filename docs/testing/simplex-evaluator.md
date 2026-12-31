@@ -12,13 +12,18 @@ Package: `org.hamconfig.simplex`.
   rules, operator context snapshot, channel intent, evaluation result and
   search query/cursor/page types.
 - `SimpleJson.kt` and `SimplexPolicyLoader.kt`: strict JSON loader with exact
-  payload-byte SHA-256 verification, schema version guard, unique IDs, source
-  references, temporal/review dates, scope consistency, relation target and
-  cycle validation. Unknown fields/enums/types are rejected. Test fixtures load
-  as `TEST_ONLY`; production activation requires an entry in
-  `SimplexProductionTrust.approvedReleases`, which is intentionally empty until
-  a reviewed #34/#39 release is published. A `QUALIFIED` flag in JSON alone is
-  not sufficient for production activation.
+  payload-byte and manifest-byte SHA-256 verification, schema version guard,
+  unique IDs, source references, temporal/review dates, scope consistency,
+  relation target and cycle validation. Unknown fields/enums/types are rejected.
+  Test fixtures load as a sealed `TestPolicySnapshot` which is always
+  `TEST_ONLY` and cannot be copied or promoted into a production snapshot.
+  Production activation requires an entry in
+  `SimplexProductionTrust.approvedReleases` pinning ruleset, revision, payload
+  digest and manifest digest; the allowlist is intentionally empty until a
+  reviewed #34/#39 release is published. Validated production snapshots are
+  private loader-owned classes with defensive deep-frozen contents and a
+  recomputed integrity digest checked before LIVE evaluation. A `QUALIFIED` flag
+  in JSON alone is not sufficient for production activation.
 - `SimplexEvaluator.kt`: pure `SimplexEngine.evaluate(request, snapshot)` and
   `SimplexEngine.suggest(query, snapshot)`. Search calls the same `evaluate`
   for every candidate. Inputs carry an explicit evaluation date and purpose;
@@ -51,6 +56,12 @@ Package: `org.hamconfig.simplex`.
   qualifications (`anyOf`/`allOf` tri-state), territorial conditions and
   declared conditions. Exception/replacement relations are explicit, validated
   and order-independent; unresolved exceptions produce unknown.
+- Contradictory declarations for the same issuer/qualification (simultaneously
+  valid and invalid/expired) fail closed to UNKNOWN with
+  `CREDENTIAL_DECLARATION_CONFLICT` and cannot produce positive eligibility.
+  An empty operator qualification set is a missing context (UNKNOWN), distinct
+  from a non-empty declaration set proving a different class is held (FALSE),
+  so exhaustive privilege absence is not inferred from missing context.
 - Rules can be marked `dependsOnFootprint`; because footprint is not evaluated
   in v0.3, matching rules produce unknown instead of an allow/deny conclusion.
 - Binding versus advisory force is preserved. Calling, priority and avoid
@@ -62,6 +73,10 @@ Package: `org.hamconfig.simplex`.
   Cursor position is the last examined grid point, not last eligible point.
 - Empty budget-exhausted pages are `PARTIAL` with a continuation cursor;
   complete searches with no eligible points are `COMPLETE`.
+- Search always enumerates the explicit technical grid and delegates every
+  candidate to the shared point evaluator; there is no whole-range normative
+  raster prefilter. Raster `REPLACES`/exception precedence and scoped rasters
+  therefore match point evaluation at every endpoint.
 
 ## Independent synthetic fixture
 
@@ -90,11 +105,14 @@ Covered deterministically in JVM tests:
 - loader integrity/schema/unknowns/cycles/scope/dates/activation trust;
 - deterministic evaluation, nominal boundaries, explicit scope, evidence
   version, restricted conditions, footprint-dependent unknown, conflict,
-  explicit exception precedence, credential/context provenance, namespaced
-  qualifications/any-all composition, domestic/visitor/territory behavior,
-  multi-jurisdiction synthetic rules, invalid/mismatched simplex RX/TX;
+  explicit exception precedence, credential/context provenance including
+  contradictory declarations and missing-vs-confirmed-different qualification
+  context, namespaced qualifications/any-all composition,
+  domestic/visitor/territory behavior, multi-jurisdiction synthetic rules,
+  invalid/mismatched simplex RX/TX;
 - search pagination, evaluation budgets, cursor invalidation and resumption,
-  nominal exact grid intersection/incompatibility/overflow, stable ordering;
+  bounded shared-evaluator enumeration matching point evaluation across raster
+  replacement and scoped exception endpoints, stable ordering;
 - existing adapter reuse for UV5R/RT-85 exact Hz, bands, FM/NFM/WFM
   representability, simplex intent, technical search grids, unchanged manual
   power/step CSV values;

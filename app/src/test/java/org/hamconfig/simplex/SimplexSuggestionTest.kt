@@ -269,7 +269,7 @@ class SimplexSuggestionTest {
     }
 
     @Test
-    fun extremeGridIntersectionFailsWithoutOverflowOrLoop() {
+    fun extremeRasterStepIsBoundedByEvaluationBudget() {
         val enormousRaster = SimplexFixtures.rule(
             id = "R.RASTER.ENORMOUS",
             dimension = RuleDimension.RASTER,
@@ -290,14 +290,28 @@ class SimplexSuggestionTest {
             SimplexFixtures.query(adapter = adapter, maxEvaluations = 10),
             policy,
         )
-        assertEquals(SearchStatus.INVALID_QUERY, page.status)
-        assertTrue(ReasonCode.SEARCH_RANGE_OVERFLOW in page.reasons)
+        assertEquals(SearchStatus.PARTIAL, page.status)
         assertTrue(page.candidates.isEmpty())
-        assertEquals(0, page.evaluationsUsed)
+        assertEquals(10, page.evaluationsUsed)
+        assertEquals(10, page.examinedCount)
+        assertTrue(ReasonCode.SEARCH_PARTIAL_BUDGET in page.reasons)
+        assertTrue(ReasonCode.SEARCH_RANGE_OVERFLOW !in page.reasons)
+
+        val second = SimplexEngine.suggest(
+            SimplexFixtures.query(
+                adapter = adapter,
+                maxEvaluations = 10,
+                cursor = page.nextCursor,
+            ),
+            policy,
+        )
+        assertEquals(SearchStatus.PARTIAL, second.status)
+        assertEquals(10, second.evaluationsUsed)
+        assertTrue(second.nextCursor!!.lastExaminedHz > page.nextCursor!!.lastExaminedHz)
     }
 
     @Test
-    fun gridIntersectionExactAndIncompatibleCases() {
+    fun gridRasterFilteringUsesSharedEvaluator() {
         val raster = SimplexFixtures.rule(
             id = "R.RASTER",
             dimension = RuleDimension.RASTER,
@@ -332,7 +346,7 @@ class SimplexSuggestionTest {
         }
         assertEquals(expected, page.candidates.map { it.frequencyHz })
         assertEquals(20, page.candidates.size)
-        assertEquals(20, page.evaluationsUsed)
+        assertEquals(40, page.evaluationsUsed)
         assertTrue(page.candidates.all { candidate ->
             candidate.evaluation.findings.any {
                 it.dimension == RuleDimension.RASTER &&
@@ -361,12 +375,13 @@ class SimplexSuggestionTest {
         )
         assertEquals(SearchStatus.COMPLETE, incompatible.status)
         assertTrue(incompatible.candidates.isEmpty())
-        assertTrue(ReasonCode.SEARCH_INCOMPATIBLE_GRIDS in incompatible.reasons)
-        assertEquals(0, incompatible.evaluationsUsed)
+        assertTrue(ReasonCode.SEARCH_INCOMPATIBLE_GRIDS !in incompatible.reasons)
+        assertEquals(10, incompatible.evaluationsUsed)
+        assertEquals(10, incompatible.examinedCount)
     }
 
     @Test
-    fun conflictingNormativeRastersStopSuggestionGeneration() {
+    fun conflictingNormativeRastersYieldNoCandidatesViaSharedEvaluator() {
         val firstRaster = SimplexFixtures.rule(
             id = "R.RASTER.1",
             dimension = RuleDimension.RASTER,
@@ -387,10 +402,107 @@ class SimplexSuggestionTest {
                 it.copy(dimensions = it.dimensions + RuleDimension.RASTER)
             },
         )
-        val page = SimplexEngine.suggest(SimplexFixtures.query(maxEvaluations = 10), policy)
-        assertEquals(SearchStatus.UNAVAILABLE, page.status)
-        assertTrue(ReasonCode.NORMATIVE_RASTER_CONFLICT in page.reasons)
+        val page = SimplexEngine.suggest(
+            SimplexFixtures.query(
+                range = FrequencyInterval(1100, true, 1140, false),
+                pageSize = 100,
+                maxEvaluations = 100,
+            ),
+            policy,
+        )
+        assertEquals(SearchStatus.COMPLETE, page.status)
         assertTrue(page.candidates.isEmpty())
+        assertEquals(4, page.evaluationsUsed)
+        assertTrue(ReasonCode.NORMATIVE_RASTER_CONFLICT !in page.reasons)
+
+        val point = SimplexEngine.evaluate(SimplexFixtures.request(1120), policy)
+        val conflict = point.findings.single { it.dimension == RuleDimension.RASTER }
+        assertEquals(FindingStatus.CONFLICT, conflict.status)
+        assertEquals(ReasonCode.NORMATIVE_RASTER_CONFLICT, conflict.reasonCode)
+        assertEquals(SuggestionEligibility.NEEDS_INFORMATION, point.eligibility)
+    }
+
+    @Test
+    fun suggestMatchesPointEvaluationAcrossRasterReplacementAndScopedExceptionEndpoints() {
+        fun check(policy: PolicySnapshot, range: FrequencyInterval, expected: List<Long>) {
+            val points = buildList {
+                var frequency = range.lowHz
+                while (frequency <= range.highHz) {
+                    add(frequency)
+                    frequency += 10L
+                }
+            }
+            val pointEligible = points.filter { frequency ->
+                SimplexEngine.evaluate(SimplexFixtures.request(frequency), policy)
+                    .eligibility == SuggestionEligibility.ELIGIBLE
+            }
+            val page = SimplexEngine.suggest(
+                SimplexFixtures.query(
+                    range = range,
+                    grid = SearchGrid(1000, 10),
+                    pageSize = 100,
+                    maxEvaluations = 100,
+                ),
+                policy,
+            )
+            assertEquals(SearchStatus.COMPLETE, page.status)
+            assertEquals(expected, pointEligible)
+            assertEquals(pointEligible, page.candidates.map { it.frequencyHz })
+            assertEquals(points.size, page.evaluationsUsed)
+        }
+
+        val rasterCoverage = snapshot.coverage.map {
+            it.copy(dimensions = it.dimensions + RuleDimension.RASTER)
+        }
+        val oldRaster = SimplexFixtures.rule(
+            id = "R.RASTER.OLD",
+            dimension = RuleDimension.RASTER,
+            effect = RuleEffect.REQUIRE,
+            intervals = listOf(FrequencyInterval(1000, true, 1600, false)),
+            nominalRaster = NominalRaster(1100, 20),
+        )
+        val replacementRaster = SimplexFixtures.rule(
+            id = "R.RASTER.NEW",
+            dimension = RuleDimension.RASTER,
+            effect = RuleEffect.REQUIRE,
+            intervals = listOf(FrequencyInterval(1000, true, 1600, false)),
+            nominalRaster = NominalRaster(1110, 20),
+            relations = listOf(RuleRelation(RuleRelationType.REPLACES, "R.RASTER.OLD")),
+        )
+        val replacementPolicy = snapshot.copy(
+            rules = snapshot.rules + oldRaster + replacementRaster,
+            coverage = rasterCoverage,
+        )
+        check(
+            replacementPolicy,
+            FrequencyInterval(1100, true, 1130, true),
+            listOf(1110L, 1130L),
+        )
+
+        val baseRaster = SimplexFixtures.rule(
+            id = "R.RASTER.BASE",
+            dimension = RuleDimension.RASTER,
+            effect = RuleEffect.REQUIRE,
+            intervals = listOf(FrequencyInterval(1000, true, 1600, false)),
+            nominalRaster = NominalRaster(1100, 20),
+        )
+        val exceptionRaster = SimplexFixtures.rule(
+            id = "R.RASTER.EXCEPTION",
+            dimension = RuleDimension.RASTER,
+            effect = RuleEffect.REQUIRE,
+            intervals = listOf(FrequencyInterval(1130, true, 1160, false)),
+            nominalRaster = NominalRaster(1110, 20),
+            relations = listOf(RuleRelation(RuleRelationType.EXCEPTION_TO, "R.RASTER.BASE")),
+        )
+        val exceptionPolicy = snapshot.copy(
+            rules = snapshot.rules + baseRaster + exceptionRaster,
+            coverage = rasterCoverage,
+        )
+        check(
+            exceptionPolicy,
+            FrequencyInterval(1100, true, 1150, true),
+            listOf(1100L, 1120L, 1130L, 1150L),
+        )
     }
 
     @Test
