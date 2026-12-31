@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -166,5 +167,135 @@ class OperatorProfileTest {
         model.submit()
         assertTrue(model.form!!.failed)
         assertTrue(file.exists())
+    }
+
+
+    @Test
+    fun callsignComparisonChangesReconfirmStationWithoutTouchingOtherFacts() {
+        val original = OperatorDraft(
+            callsign = "  test /i ", issuer = Territory.BR, coer = Coer.B,
+            credential = Standing.CURRENT, operation = Territory.BR,
+            presence = Presence.DOMESTIC, station = Standing.NOT_CURRENT,
+        )
+        val caseAndSpace = original.changeCallsign(" TEST /I ")
+        assertEquals(" TEST /I ", caseAndSpace.callsign)
+        assertEquals(Standing.NOT_CURRENT, caseAndSpace.station)
+        assertEquals(Coer.B, caseAndSpace.coer)
+        assertEquals(Territory.BR, caseAndSpace.issuer)
+        assertEquals(Territory.BR, caseAndSpace.operation)
+        assertEquals(Presence.DOMESTIC, caseAndSpace.presence)
+        assertEquals(Standing.CURRENT, caseAndSpace.credential)
+
+        val changed = original.changeCallsign("  SYNTH /X ")
+        assertEquals("  SYNTH /X ", changed.callsign)
+        assertEquals(Standing.UNKNOWN, changed.station)
+        assertEquals(Coer.B, changed.coer)
+        assertEquals(Territory.BR, changed.issuer)
+        assertEquals(Territory.BR, changed.operation)
+        assertEquals(Presence.DOMESTIC, changed.presence)
+        assertEquals(Standing.CURRENT, changed.credential)
+
+        val removed = original.changeCallsign("   ")
+        assertEquals("   ", removed.callsign)
+        assertEquals(Standing.UNKNOWN, removed.station)
+        assertEquals(Coer.B, removed.coer)
+
+        val added = OperatorDraft(
+            callsign = "", issuer = Territory.BR, coer = Coer.C,
+            credential = Standing.NOT_CURRENT, operation = Territory.BR,
+            presence = Presence.DOMESTIC, station = Standing.CURRENT,
+        ).changeCallsign("SYNTH1")
+        assertEquals(Standing.UNKNOWN, added.station)
+        assertEquals(Coer.C, added.coer)
+        assertEquals(Territory.BR, added.issuer)
+        assertEquals(Standing.NOT_CURRENT, added.credential)
+
+        assertTrue(runCatching { original.changeCallsign("a".repeat(65)) }.isFailure)
+        assertTrue(runCatching { original.changeCallsign("SYN\nTH") }.isFailure)
+    }
+
+    @Test
+    fun editorCancelAndSaveKeepReconfirmedStationStateAcrossReopen() {
+        store.save(profile).getOrThrow()
+        val model = editor()
+        assertEquals(profile.declaration, model.form!!.draft)
+        assertFalse(model.form!!.stationReconfirmation)
+
+        model.edit(model.form!!.draft.changeCallsign("  TEST /I "))
+        assertEquals(Standing.NOT_CURRENT, model.form!!.draft.station)
+        assertFalse(model.form!!.stationReconfirmation)
+
+        model.edit(model.form!!.draft.changeCallsign("SYNTH /X"))
+        assertEquals(Standing.UNKNOWN, model.form!!.draft.station)
+        assertTrue(model.form!!.stationReconfirmation)
+        assertEquals(Coer.B, model.form!!.draft.coer)
+        assertEquals(Territory.BR, model.form!!.draft.issuer)
+        assertEquals(Territory.BR, model.form!!.draft.operation)
+
+        model.cancel()
+        val afterCancel = editor()
+        assertEquals(profile.declaration, afterCancel.form!!.draft)
+
+        afterCancel.edit(afterCancel.form!!.draft.changeCallsign("SYNTH /X"))
+        afterCancel.edit(afterCancel.form!!.draft.copy(station = Standing.CURRENT))
+        assertFalse(afterCancel.form!!.stationReconfirmation)
+        afterCancel.submit()
+        assertNull(afterCancel.form)
+
+        val reopened = editor()
+        val saved = reopened.form!!.saved!!
+        assertEquals("SYNTH /X", saved.declaration.callsign)
+        assertEquals(Standing.CURRENT, saved.declaration.station)
+        assertEquals(Coer.B, saved.declaration.coer)
+        assertEquals(Territory.BR, saved.declaration.issuer)
+        assertEquals(profile.id, saved.id)
+        assertNotEquals(profile.revision, saved.revision)
+
+        // A direct draft edit that carries a stale station value still forces reconfirmation.
+        reopened.edit(saved.declaration.copy(callsign = "SYNTH /Y", station = Standing.CURRENT))
+        assertEquals(Standing.UNKNOWN, reopened.form!!.draft.station)
+        assertTrue(reopened.form!!.stationReconfirmation)
+    }
+
+    @Test
+    fun schemaUpgradeWithoutLegacyFileAndIncompatibleFormatStayExplicit() {
+        // Upgrading an installation with no schema-1 file does not invent identity data.
+        assertNull(store.load().getOrThrow())
+        assertFalse(File(folder.root, "operator.tmp").exists())
+
+        store.save(profile).getOrThrow()
+        val validV1 = file.readBytes()
+        assertEquals(profile, store.load().getOrThrow())
+
+        // Legacy/foreign content is never imported and never silently replaced.
+        for (legacy in listOf(
+            "callsign=SYNTH\n".toByteArray(),
+            byteArrayOf(0, 0, 0, 0),
+            byteArrayOf(0, 0, 0, 99),
+        )) {
+            file.writeBytes(legacy)
+            val model = editor()
+            assertTrue(model.form!!.unreadable)
+            model.edit(draft)
+            assertTrue(store.save(draft.confirm(null, date)).isFailure)
+            assertTrue(legacy.contentEquals(file.readBytes()))
+            model.requestClear()
+            model.submit()
+            assertFalse(file.exists())
+        }
+
+        // A known schema-1 record with an edited date remains readable after round trips.
+        file.writeBytes(validV1)
+        assertEquals(profile, store.load().getOrThrow())
+        val edited = draft.copy(station = Standing.CURRENT).confirm(profile, date.plusDays(1)) {
+            UUID(0, 9)
+        }
+        store.save(edited).getOrThrow()
+        val loaded = store.load().getOrThrow()
+        assertNotNull(loaded)
+        assertEquals(date.plusDays(1), loaded!!.confirmedOn)
+        assertEquals(Standing.CURRENT, loaded.declaration.station)
+        assertEquals(profile.id, loaded.id)
+        assertNotEquals(profile.revision, loaded.revision)
     }
 }

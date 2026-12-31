@@ -71,7 +71,11 @@ internal fun OperatorDialog(form: OperatorForm, model: OperatorViewModel) {
                     else -> {
                         Text(stringResource(R.string.operator_notice))
                         form.saved?.let { Text(stringResource(R.string.operator_saved, it.confirmedOn)) }
-                        OperatorFields(form.draft, model::edit)
+                        OperatorFields(
+                            draft = form.draft,
+                            stationReconfirmation = form.stationReconfirmation,
+                            edit = model::edit,
+                        )
                     }
                 }
                 if (form.failed) {
@@ -103,15 +107,19 @@ internal fun OperatorDialog(form: OperatorForm, model: OperatorViewModel) {
 }
 
 @Composable
-private fun OperatorFields(draft: OperatorDraft, edit: (OperatorDraft) -> Unit) {
+private fun OperatorFields(
+    draft: OperatorDraft,
+    stationReconfirmation: Boolean,
+    edit: (OperatorDraft) -> Unit,
+) {
     val territories = listOf(Territory.UNKNOWN, Territory.BR, Territory.OTHER)
     val statuses = Standing.entries
     Choice(R.string.operator_issuer, draft.issuer, territories) { edit(draft.changeIssuer(it)) }
     OutlinedTextField(
         value = draft.callsign,
         onValueChange = { value ->
-            if (value.length <= OperatorDraft.MAX_CALLSIGN && value.none { it.isISOControl() }) {
-                edit(draft.copy(callsign = value))
+            if (OperatorDraft.isValidCallsign(value)) {
+                edit(draft.changeCallsign(value))
             }
         },
         singleLine = true,
@@ -135,6 +143,14 @@ private fun OperatorFields(draft: OperatorDraft, edit: (OperatorDraft) -> Unit) 
         if (it != draft.presence) edit(draft.copy(presence = it, station = Standing.UNKNOWN))
     }
     Choice(R.string.operator_station, draft.station, statuses) { edit(draft.copy(station = it)) }
+    if (stationReconfirmation) {
+        Text(
+            stringResource(R.string.operator_reconfirm_station),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
 }
 
 @Composable

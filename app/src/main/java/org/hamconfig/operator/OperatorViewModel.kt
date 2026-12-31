@@ -18,6 +18,7 @@ internal data class OperatorForm(
     val busy: Boolean = false,
     val failed: Boolean = false,
     val confirmingClear: Boolean = false,
+    val stationReconfirmation: Boolean = false,
 )
 
 internal class OperatorViewModel(
@@ -41,9 +42,30 @@ internal class OperatorViewModel(
 
     fun edit(draft: OperatorDraft) {
         val current = form ?: return
-        if (!current.busy && !current.unreadable && !current.confirmingClear) {
-            form = current.copy(draft = draft, failed = false)
+        if (current.busy || current.unreadable || current.confirmingClear) return
+        val normalizedChanged = draft.comparisonCall != current.draft.comparisonCall
+        val invalidatesStation = normalizedChanged && (
+            current.saved != null ||
+                current.draft.comparisonCall != null ||
+                current.draft.station != Standing.UNKNOWN
+            )
+        val updated = if (invalidatesStation) {
+            draft.copy(station = Standing.UNKNOWN)
+        } else {
+            draft
         }
+        val reconfirm = when {
+            invalidatesStation -> current.draft.station != Standing.UNKNOWN ||
+                current.saved?.declaration?.station != Standing.UNKNOWN ||
+                current.stationReconfirmation
+            updated.station != Standing.UNKNOWN -> false
+            else -> current.stationReconfirmation
+        }
+        form = current.copy(
+            draft = updated,
+            failed = false,
+            stationReconfirmation = reconfirm,
+        )
     }
 
     fun requestClear() {
