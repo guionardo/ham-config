@@ -398,6 +398,7 @@ object SimplexEngine {
             application = query.application,
             frequencyMatch = { coverage -> rangeFrequencyMatch(coverage, query.range) },
         )
+        val boundaryOnlyQuery = ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED in queryCoverage.reasons
         when (queryCoverage.status) {
             CoverageStatus.OUTSIDE_SCOPE -> {
                 return emptyPage(
@@ -488,10 +489,11 @@ object SimplexEngine {
                 nextCursor = null,
                 examinedCount = 0,
                 evaluationsUsed = 0,
-                reasons = listOf(
-                    ReasonCode.SEARCH_COMPLETE,
-                    ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES,
-                ),
+                reasons = buildList {
+                    add(ReasonCode.SEARCH_COMPLETE)
+                    add(ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES)
+                    if (boundaryOnlyQuery) add(ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED)
+                },
                 limitations = persistentLimitations,
             )
         }
@@ -543,6 +545,7 @@ object SimplexEngine {
         val rangeExhausted = index > indexRange.last
         val budgetExhausted = !rangeExhausted && evaluationsUsed >= query.maxEvaluations
         val reasons = mutableListOf<ReasonCode>()
+        if (boundaryOnlyQuery) reasons += ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED
         val status: SearchStatus
         val nextCursor: SimplexSearchCursor?
         when {
@@ -643,6 +646,7 @@ object SimplexEngine {
         val status: CoverageStatus,
         val matched: List<CoverageDeclaration>,
         val reasons: List<ReasonCode>,
+        val independentMatched: List<CoverageDeclaration> = emptyList(),
     )
 
     private fun validateIntent(intent: ChannelIntent): List<ReasonCode> {
@@ -1073,6 +1077,13 @@ object SimplexEngine {
             )
         }
         val hasExhaustive = dimensionCoverage.any { it.completeness == CoverageCompleteness.EXHAUSTIVE }
+        val positiveCoverageSupported = if (boundaryUnresolved) {
+            selection.independentMatched
+                .filter { dimension in it.dimensions }
+                .any { it.completeness == CoverageCompleteness.EXHAUSTIVE }
+        } else {
+            hasExhaustive
+        }
         val coverageSources = dimensionCoverage.flatMap { it.sourceRefs }.distinct().sorted()
         val rules = snapshot.rules.filter { it.dimension == dimension }.sortedBy { it.id }
         val matches = rules.associate { rule ->
@@ -1200,7 +1211,8 @@ object SimplexEngine {
             }
         }
 
-        if (appliedAllows.isNotEmpty() && appliedDenies.isNotEmpty()) {
+        val canConflict = !boundaryUnresolved || positiveCoverageSupported
+        if (appliedAllows.isNotEmpty() && appliedDenies.isNotEmpty() && canConflict) {
             val involved = appliedAllows + appliedDenies
             rawFindings += PolicyFinding(
                 dimension = dimension,
@@ -1212,11 +1224,15 @@ object SimplexEngine {
             )
         } else {
             if (appliedAllows.isNotEmpty()) {
-                if (!hasExhaustive) {
+                if (!positiveCoverageSupported) {
                     rawFindings += PolicyFinding(
                         dimension = dimension,
                         status = FindingStatus.UNKNOWN,
-                        reasonCode = ReasonCode.COVERAGE_INSUFFICIENT_FOR_POSITIVE,
+                        reasonCode = if (boundaryUnresolved) {
+                            ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED
+                        } else {
+                            ReasonCode.COVERAGE_INSUFFICIENT_FOR_POSITIVE
+                        },
                         ruleIds = appliedAllows.map { it.id },
                         sourceRefs = appliedAllows.flatMap { it.sourceRefs },
                         binding = BindingForce.BINDING,
@@ -1246,24 +1262,46 @@ object SimplexEngine {
             }
         }
         requirePassed.forEach { rule ->
-            rawFindings += PolicyFinding(
-                dimension = dimension,
-                status = FindingStatus.PASS,
-                reasonCode = ReasonCode.NORMATIVE_CONDITION_SATISFIED,
-                ruleIds = listOf(rule.id),
-                sourceRefs = rule.sourceRefs,
-                binding = rule.binding,
-            )
+            rawFindings += if (boundaryUnresolved && !positiveCoverageSupported) {
+                PolicyFinding(
+                    dimension = dimension,
+                    status = FindingStatus.UNKNOWN,
+                    reasonCode = ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED,
+                    ruleIds = listOf(rule.id),
+                    sourceRefs = rule.sourceRefs,
+                    binding = rule.binding,
+                )
+            } else {
+                PolicyFinding(
+                    dimension = dimension,
+                    status = FindingStatus.PASS,
+                    reasonCode = ReasonCode.NORMATIVE_CONDITION_SATISFIED,
+                    ruleIds = listOf(rule.id),
+                    sourceRefs = rule.sourceRefs,
+                    binding = rule.binding,
+                )
+            }
         }
         rasterSatisfied.forEach { rule ->
-            rawFindings += PolicyFinding(
-                dimension = dimension,
-                status = FindingStatus.PASS,
-                reasonCode = ReasonCode.NORMATIVE_RASTER_SATISFIED,
-                ruleIds = listOf(rule.id),
-                sourceRefs = rule.sourceRefs,
-                binding = rule.binding,
-            )
+            rawFindings += if (boundaryUnresolved && !positiveCoverageSupported) {
+                PolicyFinding(
+                    dimension = dimension,
+                    status = FindingStatus.UNKNOWN,
+                    reasonCode = ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED,
+                    ruleIds = listOf(rule.id),
+                    sourceRefs = rule.sourceRefs,
+                    binding = rule.binding,
+                )
+            } else {
+                PolicyFinding(
+                    dimension = dimension,
+                    status = FindingStatus.PASS,
+                    reasonCode = ReasonCode.NORMATIVE_RASTER_SATISFIED,
+                    ruleIds = listOf(rule.id),
+                    sourceRefs = rule.sourceRefs,
+                    binding = rule.binding,
+                )
+            }
         }
         rasterFailed.forEach { rule ->
             rawFindings += PolicyFinding(
@@ -1618,6 +1656,9 @@ object SimplexEngine {
                 CoverageStatus.UNKNOWN,
                 matchedDeclarations,
                 listOf(ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED),
+                independentMatched = qualificationMatched
+                    .filter { it.second == FrequencyMatch.INTERVAL }
+                    .map { it.first },
             )
         }
         val partial = matchedDeclarations.any { it.completeness != CoverageCompleteness.EXHAUSTIVE }

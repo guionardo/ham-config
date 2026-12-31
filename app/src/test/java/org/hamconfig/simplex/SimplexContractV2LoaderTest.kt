@@ -17,7 +17,23 @@ class SimplexContractV2LoaderTest {
         ruleScopeBasis: String = "DERIVED_PRODUCT_STRICT_INTERIOR",
         requiredConditions: String = "[]",
         extraRules: String = "",
-    ): ByteArray = """
+        includeV2Metadata: Boolean = true,
+    ): ByteArray {
+        val coverageV2 = if (includeV2Metadata) {
+            """,
+            "scopeBasis":"$coverageScopeBasis",
+            "unresolvedBoundaryHz":$boundaries,
+            "rasterApplicability":"$rasterApplicability""""
+        } else {
+            ""
+        }
+        val ruleV2 = if (includeV2Metadata) {
+            """,
+              "scopeBasis":"$ruleScopeBasis""""
+        } else {
+            ""
+        }
+        return """
         {
           "sources":[{"id":"TEST.SRC.ONE","document":"Synthetic v2 loader fixture","revision":"v1","locator":"test"}],
           "coverage":[{
@@ -32,10 +48,7 @@ class SimplexContractV2LoaderTest {
             "dimensions":$dimensions,
             "completeness":"EXHAUSTIVE",
             "absenceSemantics":"UNKNOWN",
-            "sourceRefs":["TEST.SRC.ONE"],
-            "scopeBasis":"$coverageScopeBasis",
-            "unresolvedBoundaryHz":$boundaries,
-            "rasterApplicability":"$rasterApplicability"
+            "sourceRefs":["TEST.SRC.ONE"]$coverageV2
           }],
           "rules":[{
             "id":"R.ONE",
@@ -51,12 +64,12 @@ class SimplexContractV2LoaderTest {
               "applications":["SIMPLEX_CONVERSATION"],
               "qualificationRequirement":{"kind":"UNRESTRICTED","refs":[]},
               "territorialCondition":"DOMESTIC",
-              "requiredConditions":$requiredConditions,
-              "scopeBasis":"$ruleScopeBasis"
+              "requiredConditions":$requiredConditions$ruleV2
             }
           }$extraRules]
         }
     """.trimIndent().toByteArray()
+    }
 
     private fun manifest(
         payloadBytes: ByteArray,
@@ -104,6 +117,50 @@ class SimplexContractV2LoaderTest {
                 it.rasterApplicability == RasterApplicability.KNOWN
         })
         assertTrue(legacySnapshot.rules.all { it.scope.scopeBasis == ScopeBasis.NORMATIVE_INTERVAL })
+    }
+
+    @Test
+    fun rejectsV2OnlyFieldsUnderV1ManifestAndRequiresThemUnderV2() {
+        val legacyPayload = payload(includeV2Metadata = false)
+        val loadedLegacy = SimplexPolicyLoader.loadTestFixture(legacyPayload, manifest(legacyPayload, schemaVersion = 1))
+        assertTrue(loadedLegacy is PolicyLoadResult.Loaded)
+
+        val legacyBase = legacyPayload.toString(Charsets.UTF_8)
+        val injections = listOf(
+            """"sourceRefs":["TEST.SRC.ONE"]""" to
+                """"sourceRefs":["TEST.SRC.ONE"],"scopeBasis":"NORMATIVE_INTERVAL"""",
+            """"sourceRefs":["TEST.SRC.ONE"]""" to
+                """"sourceRefs":["TEST.SRC.ONE"],"unresolvedBoundaryHz":[]""",
+            """"sourceRefs":["TEST.SRC.ONE"]""" to
+                """"sourceRefs":["TEST.SRC.ONE"],"rasterApplicability":"KNOWN"""",
+            """"requiredConditions":[]""" to
+                """"requiredConditions":[],"scopeBasis":"NORMATIVE_INTERVAL"""",
+        )
+        injections.forEachIndexed { index, (from, to) ->
+            val mutated = legacyBase.replaceFirst(from, to).toByteArray()
+            val rejected = SimplexPolicyLoader.loadTestFixture(
+                mutated,
+                manifest(mutated, schemaVersion = 1),
+            ) as PolicyLoadResult.Rejected
+            assertTrue(
+                "v1 injection $index must reject UNKNOWN_FIELD, got ${rejected.issues}",
+                rejected.issues.any { it.code == PolicyLoadIssueCode.UNKNOWN_FIELD },
+            )
+        }
+
+        val fullV2WithUnknownCondition = payload(requiredConditions = """["NOT_A_KNOWN_CONDITION"]""")
+        val hybridRejected = SimplexPolicyLoader.loadTestFixture(
+            fullV2WithUnknownCondition,
+            manifest(fullV2WithUnknownCondition, schemaVersion = 1),
+        ) as PolicyLoadResult.Rejected
+        assertTrue(hybridRejected.issues.any { it.code == PolicyLoadIssueCode.UNKNOWN_FIELD })
+
+        val missingV2Fields = payload(includeV2Metadata = false)
+        val missingRejected = SimplexPolicyLoader.loadTestFixture(
+            missingV2Fields,
+            manifest(missingV2Fields, schemaVersion = 2),
+        ) as PolicyLoadResult.Rejected
+        assertTrue(missingRejected.issues.any { it.code == PolicyLoadIssueCode.MISSING_FIELD })
     }
 
     @Test

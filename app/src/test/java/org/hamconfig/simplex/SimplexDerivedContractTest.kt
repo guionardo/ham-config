@@ -59,20 +59,137 @@ class SimplexDerivedContractTest {
     }
 
     @Test
-    fun boundaryPointSearchSuppressesOrdinaryCandidates() {
-        val boundary = SimplexContractFixtures.documentaryBoundaries().first()
-        val page = SimplexEngine.suggest(
-            SimplexFixtures.query(
-                range = FrequencyInterval(boundary, true, boundary, true),
-                grid = SearchGrid(boundary, 10),
-                operator = operator,
-            ),
-            snapshot,
+    fun boundaryPointSearchSuppressesOrdinaryCandidatesAndPreservesReason() {
+        // External boundary 144.000 MHz and internal boundary 144.500 MHz.
+        for (boundary in listOf(144_000_000L, 144_500_000L)) {
+            val page = SimplexEngine.suggest(
+                SimplexFixtures.query(
+                    range = FrequencyInterval(boundary, true, boundary, true),
+                    grid = SearchGrid(boundary, 10),
+                    operator = operator,
+                ),
+                snapshot,
+            )
+            assertEquals(SearchStatus.COMPLETE, page.status)
+            assertTrue(page.candidates.isEmpty())
+            assertTrue(ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES in page.reasons)
+            assertTrue(ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED in page.reasons)
+            assertFalse(ReasonCode.SEARCH_OUTSIDE_SCOPE in page.reasons)
+        }
+    }
+
+    @Test
+    fun boundaryOnlyCoverageDoesNotPromoteBroadOrExactAllowAndRequireFindings() {
+        val intervals = listOf(
+            FrequencyInterval(1000, true, 1000, true),
+            FrequencyInterval(1000, true, 2000, true),
         )
-        assertEquals(SearchStatus.COMPLETE, page.status)
-        assertTrue(page.candidates.isEmpty())
-        assertTrue(ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES in page.reasons)
-        assertFalse(ReasonCode.SEARCH_OUTSIDE_SCOPE in page.reasons)
+        val broadExactAllow = SimplexContractFixtures.exactPointRuleJson(
+            "POINT.APPS.EXACT.ALLOW",
+            RuleDimension.APPLICATION,
+            RuleEffect.ALLOW,
+        )
+        val exactRequire = SimplexContractFixtures.exactPointRuleJson(
+            "POINT.COND.EXACT.REQUIRE",
+            RuleDimension.CONDITIONS,
+            RuleEffect.REQUIRE,
+        )
+        val policy = SimplexContractFixtures.derivedPointSnapshot(
+            extraRulesJson = "$broadExactAllow,$exactRequire",
+        )
+        val boundaryResult = SimplexEngine.evaluate(
+            SimplexFixtures.request(1000, operator = SimplexFixtures.defaultOperator()),
+            policy,
+        )
+        assertEquals(CoverageStatus.UNKNOWN, boundaryResult.coverage.status)
+        assertTrue(ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED in boundaryResult.reasons)
+        val core = boundaryResult.findings.filter {
+            it.dimension in setOf(
+                RuleDimension.ATTRIBUTION,
+                RuleDimension.PRIVILEGE,
+                RuleDimension.EMISSION,
+                RuleDimension.APPLICATION,
+                RuleDimension.CONDITIONS,
+            )
+        }
+        assertEquals(5, core.size)
+        assertTrue(core.all {
+            it.status == FindingStatus.UNKNOWN &&
+                it.reasonCode == ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED
+        })
+        assertTrue(boundaryResult.findings.none { it.status == FindingStatus.PASS })
+        assertTrue(boundaryResult.findings.none { it.status == FindingStatus.DENY })
+        assertEquals(NormativeSummary.UNKNOWN, boundaryResult.normativeSummary)
+        assertEquals(SuggestionEligibility.NEEDS_INFORMATION, boundaryResult.eligibility)
+        val apps = boundaryResult.findings.single { it.dimension == RuleDimension.APPLICATION }
+        assertTrue(apps.ruleIds.containsAll(listOf("POINT.APPS.BROAD.ALLOW", "POINT.APPS.EXACT.ALLOW")))
+        val conditions = boundaryResult.findings.single { it.dimension == RuleDimension.CONDITIONS }
+        assertTrue(conditions.ruleIds.containsAll(listOf("POINT.COND.BROAD.REQUIRE", "POINT.COND.EXACT.REQUIRE")))
+
+        val interior = SimplexEngine.evaluate(
+            SimplexFixtures.request(1001, operator = SimplexFixtures.defaultOperator()),
+            policy,
+        )
+        assertEquals(CoverageStatus.CURRENT_QUALIFIED, interior.coverage.status)
+        assertEquals(NormativeSummary.ALLOWED, interior.normativeSummary)
+        assertEquals(SuggestionEligibility.ELIGIBLE, interior.eligibility)
+        assertTrue(interior.findings.filter {
+            it.dimension in setOf(
+                RuleDimension.ATTRIBUTION,
+                RuleDimension.PRIVILEGE,
+                RuleDimension.EMISSION,
+                RuleDimension.APPLICATION,
+                RuleDimension.CONDITIONS,
+            )
+        }.all { it.status == FindingStatus.PASS })
+        assertTrue(intervals.isNotEmpty())
+    }
+
+    @Test
+    fun independentCoverageResolvesPrivilegeAndAttributionButNotBoundaryModeOrApplication() {
+        val independentCoverage = """
+            {
+              "id":"COV.POINT.INDEPENDENT",
+              "jurisdictionId":"TEST.X",
+              "subareaId":null,
+              "frequencyIntervals":[{"lowHz":1000,"lowInclusive":true,"highHz":1000,"highInclusive":true}],
+              "modes":["ANALOG_FM"],
+              "applications":["SIMPLEX_CONVERSATION"],
+              "qualificationSelector":{"kind":"ANY","refs":[]},
+              "territorialCondition":"DOMESTIC",
+              "dimensions":["ATTRIBUTION","PRIVILEGE"],
+              "completeness":"EXHAUSTIVE",
+              "absenceSemantics":"UNKNOWN",
+              "sourceRefs":["TEST.SRC.POINT"],
+              "scopeBasis":"NORMATIVE_INTERVAL",
+              "unresolvedBoundaryHz":[],
+              "rasterApplicability":"KNOWN"
+            }
+        """.trimIndent().replace("\n", " ")
+        val policy = SimplexContractFixtures.derivedPointSnapshot(
+            extraCoverageJson = independentCoverage,
+        )
+        val result = SimplexEngine.evaluate(
+            SimplexFixtures.request(1000, operator = SimplexFixtures.defaultOperator()),
+            policy,
+        )
+        assertEquals(CoverageStatus.UNKNOWN, result.coverage.status)
+        assertTrue(ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED in result.reasons)
+        assertEquals(
+            FindingStatus.PASS,
+            result.findings.single { it.dimension == RuleDimension.ATTRIBUTION }.status,
+        )
+        assertEquals(
+            FindingStatus.PASS,
+            result.findings.single { it.dimension == RuleDimension.PRIVILEGE }.status,
+        )
+        for (dimension in listOf(RuleDimension.EMISSION, RuleDimension.APPLICATION, RuleDimension.CONDITIONS)) {
+            val finding = result.findings.single { it.dimension == dimension }
+            assertEquals(dimension.name, FindingStatus.UNKNOWN, finding.status)
+            assertEquals(dimension.name, ReasonCode.COVERAGE_BOUNDARY_UNRESOLVED, finding.reasonCode)
+        }
+        assertEquals(NormativeSummary.UNKNOWN, result.normativeSummary)
+        assertEquals(SuggestionEligibility.NEEDS_INFORMATION, result.eligibility)
     }
 
     @Test

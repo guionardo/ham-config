@@ -178,6 +178,113 @@ object SimplexContractFixtures {
         contextRevision = contextRevision,
     )
 
+    private fun pointRuleJson(
+        id: String,
+        dimension: RuleDimension,
+        effect: RuleEffect,
+        intervalJson: String,
+    ): String = """
+        {
+          "id":"$id",
+          "dimension":"${dimension.name}",
+          "effect":"${effect.name}",
+          "binding":"BINDING",
+          "sourceRefs":["TEST.SRC.POINT"],
+          "scope":{
+            "jurisdictionId":"TEST.X",
+            "subareaId":null,
+            "frequencyIntervals":[$intervalJson],
+            "modes":["ANALOG_FM"],
+            "applications":["SIMPLEX_CONVERSATION"],
+            "qualificationRequirement":{"kind":"UNRESTRICTED","refs":[]},
+            "territorialCondition":"DOMESTIC",
+            "requiredConditions":[],
+            "scopeBasis":"NORMATIVE_INTERVAL"
+          }
+        }
+    """.trimIndent().replace("\n", " ")
+
+    /**
+     * Small loaded v2 fixture for exact-boundary positive-coverage regressions.
+     * The derived coverage declares only the strict interior and both exact
+     * endpoints unresolved; base broad ALLOW/REQUIRE rules deliberately match
+     * the endpoints to verify that boundary-only coverage cannot create PASS.
+     */
+    fun derivedPointSnapshot(
+        extraCoverageJson: String = "",
+        extraRulesJson: String = "",
+    ): PolicySnapshot {
+        val broad = """{"lowHz":1000,"lowInclusive":true,"highHz":2000,"highInclusive":true}"""
+        val baseRules = listOf(
+            pointRuleJson("POINT.ATTR.BROAD.ALLOW", RuleDimension.ATTRIBUTION, RuleEffect.ALLOW, broad),
+            pointRuleJson("POINT.PRIV.BROAD.ALLOW", RuleDimension.PRIVILEGE, RuleEffect.ALLOW, broad),
+            pointRuleJson("POINT.EMIT.BROAD.ALLOW", RuleDimension.EMISSION, RuleEffect.ALLOW, broad),
+            pointRuleJson("POINT.APPS.BROAD.ALLOW", RuleDimension.APPLICATION, RuleEffect.ALLOW, broad),
+            pointRuleJson("POINT.COND.BROAD.REQUIRE", RuleDimension.CONDITIONS, RuleEffect.REQUIRE, broad),
+        ).joinToString(",")
+        val extraCoverage = if (extraCoverageJson.isBlank()) "" else ",$extraCoverageJson"
+        val extraRules = if (extraRulesJson.isBlank()) "" else ",$extraRulesJson"
+        val payload = """
+            {
+              "sources":[{"id":"TEST.SRC.POINT","document":"Synthetic v2 point boundary fixture","revision":"v1","locator":"test-only"}],
+              "coverage":[{
+                "id":"COV.POINT.DERIVED",
+                "jurisdictionId":"TEST.X",
+                "subareaId":null,
+                "frequencyIntervals":[{"lowHz":1000,"lowInclusive":false,"highHz":2000,"highInclusive":false}],
+                "modes":["ANALOG_FM"],
+                "applications":["SIMPLEX_CONVERSATION"],
+                "qualificationSelector":{"kind":"ANY","refs":[]},
+                "territorialCondition":"DOMESTIC",
+                "dimensions":["ATTRIBUTION","PRIVILEGE","EMISSION","APPLICATION","CONDITIONS"],
+                "completeness":"EXHAUSTIVE",
+                "absenceSemantics":"DENY",
+                "sourceRefs":["TEST.SRC.POINT"],
+                "scopeBasis":"DERIVED_PRODUCT_STRICT_INTERIOR",
+                "unresolvedBoundaryHz":[1000,2000],
+                "rasterApplicability":"KNOWN"
+              }$extraCoverage],
+              "rules":[$baseRules$extraRules]
+            }
+        """.trimIndent().replace("\n", " ")
+        val payloadBytes = payload.toByteArray(Charsets.UTF_8)
+        val manifest = """
+            {
+              "schemaVersion": 2,
+              "rulesetId": "TEST.POINT",
+              "revision": "test-1",
+              "releaseChannel": "TEST_FIXTURE",
+              "qualificationStatus": "QUALIFIED",
+              "editorialStatus": "CURRENT",
+              "jurisdictions": ["TEST.X"],
+              "effectiveFrom": "2026-01-01",
+              "effectiveTo": null,
+              "reviewedAt": "2026-12-31",
+              "reviewDueAt": "2027-12-31",
+              "sourceRefs": ["TEST.SRC.POINT"],
+              "payloadSha256": "${SimplexFixtures.sha256Hex(payloadBytes)}"
+            }
+        """.trimIndent()
+        return when (val result = SimplexPolicyLoader.loadTestFixture(payloadBytes, manifest.toByteArray(Charsets.UTF_8))) {
+            is PolicyLoadResult.Loaded -> result.snapshot
+            is PolicyLoadResult.Rejected -> error("point fixture rejected: ${result.issues}")
+        }
+    }
+
+    fun exactPointRuleJson(
+        id: String,
+        dimension: RuleDimension,
+        effect: RuleEffect,
+        lowHz: Long = 1000,
+        highHz: Long = 1000,
+        scopeBasis: ScopeBasis = ScopeBasis.NORMATIVE_INTERVAL,
+    ): String = pointRuleJson(
+        id,
+        dimension,
+        effect,
+        """{"lowHz":$lowHz,"lowInclusive":true,"highHz":$highHz,"highInclusive":true}""",
+    ).replace("\"scopeBasis\":\"NORMATIVE_INTERVAL\"", "\"scopeBasis\":\"${scopeBasis.name}\"")
+
     fun realHzSnapshot(
         interval: FrequencyInterval = FrequencyInterval(146_390_000, false, 146_600_000, false),
         boundaries: List<Long> = listOf(146_390_000, 146_600_000),

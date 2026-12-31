@@ -312,7 +312,7 @@ object SimplexPolicyLoader {
                 "absenceSemantics",
                 "sourceRefs",
             ) + if (schemaVersion >= 2) v2Fields else emptySet(),
-            optional = if (schemaVersion >= 2) emptySet() else v2Fields,
+            optional = emptySet(),
         )
         val intervals = obj.intervalList(path, "frequencyIntervals")
         val modes = obj.enumSet<EmissionClass>(path, "modes")
@@ -389,7 +389,7 @@ object SimplexPolicyLoader {
                 "territorialCondition",
                 "requiredConditions",
             ) + if (schemaVersion >= 2) setOf("scopeBasis") else emptySet(),
-            optional = if (schemaVersion >= 2) emptySet() else setOf("scopeBasis"),
+            optional = emptySet(),
         )
         val requirementObj = scopeObj.obj("qualificationRequirement", scopePath)
         val requirementPath = "$scopePath.qualificationRequirement"
