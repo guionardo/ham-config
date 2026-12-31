@@ -57,6 +57,80 @@ and Codex).
   clear app data or overwrite pending edits. Restore the device's theme and
   orientation after testing.
 
+## Mandatory Git Worktree Workflow for Issue Implementation
+
+Every coding agent (including Codex and OpenCode) **must** implement each
+GitHub issue in a dedicated Git worktree and feature branch. This applies
+to code, tests and documentation changes, including follow-up fixes to an
+open PR. The primary checkout is for coordination and is not the working
+directory for implementation. Never commit directly to `main`.
+
+### Start or resume an issue
+
+- Inspect `git status --short`, `git worktree list` and the issue/PR state
+  before making changes. Fetch the latest remote refs without changing the
+  primary checkout or disturbing uncommitted work.
+- Use one dedicated worktree and branch per issue/PR; reuse the existing
+  issue worktree when resuming, after checking its owner, branch and status.
+  Never share a live worktree between concurrent agents. If another agent
+  owns it or its state is uncertain, coordinate before touching it.
+- Create new worktrees outside the primary checkout, preferably in a sibling
+  `ham-config-worktrees/issue-<number>-<slug>` directory. Base new branches
+  on the freshly fetched target branch (normally `origin/main`). Use
+  descriptive issue-scoped branch names, for example `feat/38-simplex-ui`.
+  Run edits, builds, tests, commits and pushes from that worktree only.
+
+Example for a new issue (run from the repository root; substitute the
+actual issue and slug, and verify the paths/branch are unused first):
+
+```sh
+git fetch origin
+git worktree list
+mkdir -p ../ham-config-worktrees
+git worktree add -b feat/38-simplex-ui ../ham-config-worktrees/issue-38-simplex-ui origin/main
+cd ../ham-config-worktrees/issue-38-simplex-ui
+git status --short --branch
+```
+
+Configure local SDK/environment settings independently as needed (see
+`DEVELOPMENT.md`); never commit local settings or secrets. Do not use shell
+commands affecting another agent's files, index, branch or worktree.
+
+### Publish and clean up after merge
+
+- Open a focused PR referencing the issue and report the branch, absolute
+  worktree path, PR number, head commit and verification results. Keep the
+  worktree while the PR is open so review changes can be applied there.
+- **After the PR is confirmed merged on GitHub**, return to the primary
+  checkout (or another safe directory) and remove the issue worktree using
+  `git worktree remove <verified-path>`. A closed, abandoned or merely
+  approved PR is not a merge and must not trigger automatic cleanup.
+- Before removal, fetch remote refs, verify the exact PR and its merged
+  head, the worktree's path/branch, and that no other process or agent is
+  using it. Check `git status --porcelain --untracked-files=all` in the
+  worktree and inspect ignored files too (for example, local SDK settings
+  or unpublished evidence). Preserve non-reproducible files first. Ensure
+  the worktree's commits are included in the merged PR; for squash/rebase
+  merges, verify against the PR's actual merged head rather than assuming
+  its original commits are ancestors of `main`. If any check is uncertain
+  or there is unpublished work, stop and report what needs resolution.
+- Never use `git worktree remove --force`, `git clean`, `git reset --hard`
+  or recursive directory deletion as a cleanup shortcut. After successful
+  removal, verify with `git worktree list`; optionally delete the local
+  issue branch with `git branch -d <branch>` only if safe. If Git refuses
+  after a squash/rebase, leave the branch and report it; do not force-delete
+  it or delete remote branches automatically.
+- If the agent session ends before merge, report that cleanup is pending
+  with the exact path and branch. On the next session, check previously
+  reported worktrees against merged PRs and clean up only those that pass
+  the checks above. Do not wait indefinitely for merge or claim that a
+  remote-only action removed files on the maintainer's machine.
+
+If a tool provides only remote repository APIs (no local Git checkout),
+use a dedicated branch and focused PR for that task; explicitly report
+that no local worktree exists to remove. Do not use this exception when
+local Git worktrees are available.
+
 ## Commit & Pull Request Guidelines
 
 Use short, imperative commit subjects (for example,
