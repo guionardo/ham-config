@@ -98,6 +98,17 @@ class comparison. The VHF/UHF MVP fixture treats that frequency as outside
 scope, and the existing UV5R/RT-85 configuration adapter reports it outside the
 radio bands independently.
 
+## Schema v2 additions (issue #47)
+
+The additive test-only contract round documents `scopeBasis` /
+`unresolvedBoundaryHz` for derived strict-interior product coverage,
+`RasterApplicability` for dedicated unresolved-raster reasons and typed
+`SimplexConditionId` test conditions. Schema v2 keeps legacy v1 fixtures
+readable with conservative defaults, validates contradictory metadata, and
+preserves the empty production trust allowlist. See
+[simplex-mvp-47.md](simplex-mvp-47.md) for the fixture provenance, documentary
+mapping ledger, profile/adapter integration and G2 configuration evidence.
+
 ## Coverage and deferred scope
 
 Covered deterministically in JVM tests:

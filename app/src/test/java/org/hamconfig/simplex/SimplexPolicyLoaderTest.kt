@@ -89,7 +89,7 @@ class SimplexPolicyLoaderTest {
     fun rejectsUnknownSchemaVersion() {
         val payload = SimplexFixtures.payloadBytes()
         val manifest = SimplexFixtures.manifestText()
-            .replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+            .replace("\"schemaVersion\": 1", "\"schemaVersion\": 3")
             .toByteArray()
         val rejected = SimplexPolicyLoader.loadTestFixture(payload, manifest) as PolicyLoadResult.Rejected
         assertEquals(PolicyLoadIssueCode.UNKNOWN_SCHEMA_VERSION, rejected.issues.single().code)

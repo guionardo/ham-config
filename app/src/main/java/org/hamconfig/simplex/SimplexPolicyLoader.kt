@@ -9,7 +9,8 @@ import java.time.LocalDate
 import java.util.Collections
 import java.util.Locale
 
-const val SUPPORTED_POLICY_SCHEMA_VERSION: Int = 1
+const val SUPPORTED_POLICY_SCHEMA_VERSION: Int = 2
+const val LEGACY_POLICY_SCHEMA_VERSION: Int = 1
 
 enum class PolicyLoadIssueCode {
     INVALID_UTF8,
@@ -86,7 +87,7 @@ object SimplexPolicyLoader {
         return try {
             val manifestJson = parseUtf8Json(manifestBytes, "manifest")
             val manifest = parseManifest(manifestJson)
-            if (manifest.schemaVersion != SUPPORTED_POLICY_SCHEMA_VERSION) {
+            if (manifest.schemaVersion !in LEGACY_POLICY_SCHEMA_VERSION..SUPPORTED_POLICY_SCHEMA_VERSION) {
                 throw LoadFailure(
                     PolicyLoadIssue(
                         PolicyLoadIssueCode.UNKNOWN_SCHEMA_VERSION,
@@ -106,7 +107,7 @@ object SimplexPolicyLoader {
                 )
             }
             val payloadJson = parseUtf8Json(payloadBytes, "payload")
-            val payload = parsePayload(payloadJson)
+            val payload = parsePayload(payloadJson, manifest.schemaVersion)
             val manifestSha256 = sha256Hex(manifestBytes)
             val issues = mutableListOf<PolicyLoadIssue>()
             issues += validatePackage(manifest, payload)
@@ -252,7 +253,7 @@ object SimplexPolicyLoader {
         )
     }
 
-    private fun parsePayload(value: JsonValue): ParsedPayload {
+    private fun parsePayload(value: JsonValue, schemaVersion: Int): ParsedPayload {
         val obj = value.asObject("payload")
         obj.checkFields(
             "payload",
@@ -265,11 +266,11 @@ object SimplexPolicyLoader {
         }
         val coverageArray = obj.array("payload", "coverage")
         val coverage = coverageArray.items.mapIndexed { index, item ->
-            parseCoverage(item.asObject("payload.coverage[$index]"), "payload.coverage[$index]")
+            parseCoverage(item.asObject("payload.coverage[$index]"), "payload.coverage[$index]", schemaVersion)
         }
         val rulesArray = obj.array("payload", "rules")
         val rules = rulesArray.items.mapIndexed { index, item ->
-            parseRule(item.asObject("payload.rules[$index]"), "payload.rules[$index]")
+            parseRule(item.asObject("payload.rules[$index]"), "payload.rules[$index]", schemaVersion)
         }
         return ParsedPayload(sources, coverage, rules)
     }
@@ -289,7 +290,12 @@ object SimplexPolicyLoader {
         )
     }
 
-    private fun parseCoverage(obj: JsonValue.Obj, path: String): CoverageDeclaration {
+    private fun parseCoverage(
+        obj: JsonValue.Obj,
+        path: String,
+        schemaVersion: Int,
+    ): CoverageDeclaration {
+        val v2Fields = setOf("scopeBasis", "unresolvedBoundaryHz", "rasterApplicability")
         obj.checkFields(
             path,
             required = setOf(
@@ -305,7 +311,7 @@ object SimplexPolicyLoader {
                 "completeness",
                 "absenceSemantics",
                 "sourceRefs",
-            ),
+            ) + if (schemaVersion >= 2) v2Fields else emptySet(),
             optional = emptySet(),
         )
         val intervals = obj.intervalList(path, "frequencyIntervals")
@@ -322,6 +328,21 @@ object SimplexPolicyLoader {
             refs = selectorObj.qualificationRefList("$path.qualificationSelector", "refs"),
         )
         val dimensions = obj.enumSet<RuleDimension>(path, "dimensions")
+        val scopeBasis = if (obj.fields.containsKey("scopeBasis")) {
+            obj.enum<ScopeBasis>(path, "scopeBasis")
+        } else {
+            ScopeBasis.NORMATIVE_INTERVAL
+        }
+        val unresolvedBoundaryHz = if (obj.fields.containsKey("unresolvedBoundaryHz")) {
+            obj.longList(path, "unresolvedBoundaryHz")
+        } else {
+            emptyList()
+        }
+        val rasterApplicability = if (obj.fields.containsKey("rasterApplicability")) {
+            obj.enum<RasterApplicability>(path, "rasterApplicability")
+        } else {
+            RasterApplicability.KNOWN
+        }
         return CoverageDeclaration(
             id = obj.nonEmptyString(path, "id"),
             jurisdictionId = obj.nonEmptyString(path, "jurisdictionId"),
@@ -335,10 +356,13 @@ object SimplexPolicyLoader {
             completeness = obj.enum(path, "completeness"),
             absenceSemantics = obj.enum(path, "absenceSemantics"),
             sourceRefs = obj.stringList(path, "sourceRefs", allowEmpty = false),
+            scopeBasis = scopeBasis,
+            unresolvedBoundaryHz = unresolvedBoundaryHz,
+            rasterApplicability = rasterApplicability,
         )
     }
 
-    private fun parseRule(obj: JsonValue.Obj, path: String): PolicyRule {
+    private fun parseRule(obj: JsonValue.Obj, path: String, schemaVersion: Int): PolicyRule {
         obj.checkFields(
             path,
             required = setOf(
@@ -364,7 +388,7 @@ object SimplexPolicyLoader {
                 "qualificationRequirement",
                 "territorialCondition",
                 "requiredConditions",
-            ),
+            ) + if (schemaVersion >= 2) setOf("scopeBasis") else emptySet(),
             optional = emptySet(),
         )
         val requirementObj = scopeObj.obj("qualificationRequirement", scopePath)
@@ -395,6 +419,19 @@ object SimplexPolicyLoader {
                 "unknown qualification requirement kind \"$requirementKind\"",
             )
         }
+        val conditionList = scopeObj.stringList(scopePath, "requiredConditions", allowEmpty = true)
+        if (conditionList.distinct().size != conditionList.size) {
+            fail(
+                PolicyLoadIssueCode.INVALID_VALUE,
+                "$scopePath.requiredConditions",
+                "duplicate required condition",
+            )
+        }
+        val scopeBasis = if (scopeObj.fields.containsKey("scopeBasis")) {
+            scopeObj.enum<ScopeBasis>(scopePath, "scopeBasis")
+        } else {
+            ScopeBasis.NORMATIVE_INTERVAL
+        }
         val scope = RuleScope(
             jurisdictionId = scopeObj.nonEmptyString(scopePath, "jurisdictionId"),
             subareaId = scopeObj.optionalNonEmptyString(scopePath, "subareaId"),
@@ -403,7 +440,8 @@ object SimplexPolicyLoader {
             applications = scopeObj.enumSet<ApplicationPurpose>(scopePath, "applications"),
             qualificationRequirement = requirement,
             territorialCondition = scopeObj.enum(scopePath, "territorialCondition"),
-            requiredConditions = scopeObj.stringList(scopePath, "requiredConditions", allowEmpty = true).toSet(),
+            requiredConditions = conditionList.toSet(),
+            scopeBasis = scopeBasis,
         )
         val raster = obj.optionalObject(path, "nominalRaster")?.let { rasterObj ->
             val rasterPath = "$path.nominalRaster"
@@ -524,6 +562,95 @@ object SimplexPolicyLoader {
                     )
                 }
             }
+            when (coverage.scopeBasis) {
+                ScopeBasis.NORMATIVE_INTERVAL -> if (coverage.unresolvedBoundaryHz.isNotEmpty()) {
+                    add(
+                        PolicyLoadIssueCode.INVALID_VALUE,
+                        "$path.unresolvedBoundaryHz",
+                        "unresolved boundary points require DERIVED_PRODUCT_STRICT_INTERIOR scope",
+                    )
+                }
+                ScopeBasis.DERIVED_PRODUCT_STRICT_INTERIOR -> {
+                    val inclusive = coverage.frequencyIntervalsHz.withIndex().filter {
+                        it.value.lowInclusive || it.value.highInclusive
+                    }
+                    inclusive.forEach { (intervalIndex, _) ->
+                        add(
+                            PolicyLoadIssueCode.INVALID_VALUE,
+                            "$path.frequencyIntervals[$intervalIndex]",
+                            "derived product scope intervals must be strict interior (both endpoints exclusive)",
+                        )
+                    }
+                    if (coverage.unresolvedBoundaryHz.isEmpty()) {
+                        add(
+                            PolicyLoadIssueCode.INVALID_VALUE,
+                            "$path.unresolvedBoundaryHz",
+                            "derived product scope must declare exact unresolved boundary points",
+                        )
+                    }
+                    if (coverage.unresolvedBoundaryHz.any { it <= 0L }) {
+                        add(
+                            PolicyLoadIssueCode.INVALID_VALUE,
+                            "$path.unresolvedBoundaryHz",
+                            "boundary frequencies must be positive exact Hz values",
+                        )
+                    }
+                    if (coverage.unresolvedBoundaryHz.distinct().size != coverage.unresolvedBoundaryHz.size) {
+                        add(
+                            PolicyLoadIssueCode.INVALID_VALUE,
+                            "$path.unresolvedBoundaryHz",
+                            "duplicate unresolved boundary point",
+                        )
+                    }
+                    val endpoints = coverage.frequencyIntervalsHz.flatMap { listOf(it.lowHz, it.highHz) }.toSet()
+                    val declaredBoundaries = coverage.unresolvedBoundaryHz.toSet()
+                    if (declaredBoundaries != endpoints) {
+                        add(
+                            PolicyLoadIssueCode.INVALID_VALUE,
+                            "$path.unresolvedBoundaryHz",
+                            "unresolved boundary points must exactly match the interval endpoints",
+                        )
+                    }
+                    coverage.unresolvedBoundaryHz.forEach { boundaryHz ->
+                        val inside = coverage.frequencyIntervalsHz.any {
+                            boundaryHz > it.lowHz && boundaryHz < it.highHz
+                        }
+                        if (inside) {
+                            add(
+                                PolicyLoadIssueCode.INVALID_VALUE,
+                                "$path.unresolvedBoundaryHz",
+                                "unresolved boundary point $boundaryHz is inside a covered interval",
+                            )
+                        }
+                    }
+                }
+            }
+            if (coverage.rasterApplicability == RasterApplicability.UNRESOLVED) {
+                if (RuleDimension.RASTER !in coverage.dimensions) {
+                    add(
+                        PolicyLoadIssueCode.INVALID_VALUE,
+                        "$path.rasterApplicability",
+                        "UNRESOLVED raster applicability requires the RASTER dimension",
+                    )
+                }
+                val conflictingRasterRules = payload.rules.filter { rule ->
+                    rule.dimension == RuleDimension.RASTER &&
+                        rule.scope.jurisdictionId == coverage.jurisdictionId &&
+                        rule.scope.frequencyIntervalsHz.any { ruleInterval ->
+                            coverage.frequencyIntervalsHz.any { coverageInterval ->
+                                ruleInterval.overlaps(coverageInterval)
+                            }
+                        }
+                }
+                if (conflictingRasterRules.isNotEmpty()) {
+                    add(
+                        PolicyLoadIssueCode.INVALID_VALUE,
+                        "$path.rasterApplicability",
+                        "UNRESOLVED raster applicability conflicts with explicit raster rule " +
+                            conflictingRasterRules.map { it.id }.sorted().joinToString(","),
+                    )
+                }
+            }
             if (coverage.modes.isEmpty()) {
                 add(PolicyLoadIssueCode.INVALID_VALUE, "$path.modes", "must not be empty")
             }
@@ -595,6 +722,15 @@ object SimplexPolicyLoader {
                         "invalid frequency interval",
                     )
                 }
+                if (rule.scope.scopeBasis == ScopeBasis.DERIVED_PRODUCT_STRICT_INTERIOR &&
+                    (interval.lowInclusive || interval.highInclusive)
+                ) {
+                    add(
+                        PolicyLoadIssueCode.INVALID_VALUE,
+                        "$path.scope.frequencyIntervals[$intervalIndex]",
+                        "derived product rule scope intervals must be strict interior",
+                    )
+                }
             }
             if (rule.scope.modes.isEmpty()) {
                 add(PolicyLoadIssueCode.INVALID_VALUE, "$path.scope.modes", "must not be empty")
@@ -638,6 +774,16 @@ object SimplexPolicyLoader {
                 }
             ) {
                 add(PolicyLoadIssueCode.INVALID_VALUE, "$path.scope.requiredConditions", "condition ids must be non-blank tokens")
+            }
+            if (manifest.schemaVersion >= 2) {
+                val supportedConditions = SimplexConditionId.entries.map { it.wireId }.toSet()
+                rule.scope.requiredConditions.filterNot { it in supportedConditions }.forEach { condition ->
+                    add(
+                        PolicyLoadIssueCode.INVALID_VALUE,
+                        "$path.scope.requiredConditions",
+                        "unknown condition id \"$condition\"",
+                    )
+                }
             }
             validateSourceRefs("$path.sourceRefs", rule.sourceRefs, allowEmpty = false)
 
@@ -844,6 +990,20 @@ object SimplexPolicyLoader {
         }
     }
 
+    private fun JsonValue.Obj.longList(path: String, name: String): List<Long> {
+        val array = array(path, name)
+        return array.items.mapIndexed { index, item ->
+            val itemPath = "$path.$name[$index]"
+            val num = item as? JsonValue.Num
+                ?: fail(PolicyLoadIssueCode.INVALID_TYPE, itemPath, "expected integer")
+            if (!num.raw.matches(Regex("-?(0|[1-9][0-9]*)"))) {
+                fail(PolicyLoadIssueCode.INVALID_TYPE, itemPath, "expected integer")
+            }
+            num.raw.toLongOrNull()
+                ?: fail(PolicyLoadIssueCode.INVALID_VALUE, itemPath, "integer is out of range")
+        }
+    }
+
     private fun JsonValue.Obj.stringList(path: String, name: String, allowEmpty: Boolean): List<String> {
         val array = array(path, name)
         val result = array.items.mapIndexed { index, item ->
@@ -1001,6 +1161,7 @@ private fun freezeCoverage(coverage: CoverageDeclaration): CoverageDeclaration =
     ),
     dimensions = freezeSet(coverage.dimensions),
     sourceRefs = freezeList(coverage.sourceRefs),
+    unresolvedBoundaryHz = freezeList(coverage.unresolvedBoundaryHz),
 )
 
 private fun freezeRequirement(requirement: QualificationRequirement): QualificationRequirement = when (requirement) {
