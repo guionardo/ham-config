@@ -1,0 +1,29 @@
+<resources>
+    <string name="operator_title">Operator profile</string>
+    <string name="operator_notice">Optional and stored only on this device. Your class and station status are self-declared. The app does not verify your authorization.</string>
+    <string name="operator_call">Station callsign (optional)</string>
+    <string name="operator_hint">Up to 64 characters. No class is inferred.</string>
+    <string name="operator_issuer">Credential issued in</string>
+    <string name="operator_class">Declared COER class</string>
+    <string name="operator_credential">Operator credential</string>
+    <string name="operator_operation">Operating in</string>
+    <string name="operator_presence">Operating context</string>
+    <string name="operator_station">Station license and authorization</string>
+    <string name="operator_domestic">Domestic</string>
+    <string name="operator_visitor">Visitor</string>
+    <string name="operator_br">Brazil</string>
+    <string name="operator_other">Outside Brazil</string>
+    <string name="operator_unknown">Unspecified</string>
+    <string name="operator_current">Current</string>
+    <string name="operator_inactive">Not current</string>
+    <string name="operator_foreign">Only domestic operation in Brazil is in scope. Foreign credentials are not converted.</string>
+    <string name="operator_save">Confirm and save</string>
+    <string name="operator_clear">Clear profile</string>
+    <string name="operator_cancel">Cancel</string>
+    <string name="operator_confirm">Remove the local profile and discard these changes? Radio data will stay unchanged.</string>
+    <string name="operator_failed">Could not apply changes. Try again.</string>
+    <string name="operator_unreadable">Cannot read this profile. Retry or clear it to start over.</string>
+    <string name="operator_retry">Retry</string>
+    <string name="operator_busy">Please wait…</string>
+    <string name="operator_saved">Last confirmed on %1$s</string>
+</resources>

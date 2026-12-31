@@ -143,6 +143,8 @@ private fun TabLabel(tab: AppTab) {
 
 @Composable
 private fun SecondaryMenu(onSelectTab: (AppTab) -> Unit) {
+    val operator = operatorViewModel()
+    operator.form?.let { OperatorDialog(it, operator) }
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
@@ -152,6 +154,13 @@ private fun SecondaryMenu(onSelectTab: (AppTab) -> Unit) {
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.operator_title)) },
+                onClick = {
+                    expanded = false
+                    operator.open()
+                },
+            )
             secondaryTabs.forEach { tab ->
                 DropdownMenuItem(
                     text = { Text(stringResource(tab.labelRes)) },
