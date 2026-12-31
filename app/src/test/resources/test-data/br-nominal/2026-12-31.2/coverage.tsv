@@ -1,0 +1,43 @@
+boundaryHz	band	edgeType	leftRow	rightRow	sourceLocator	normativeInclusivity	derivedFinding	reasonCode	note
+144000000	VHF	external-low	-	V01	ato926 table XV V01 lower limit	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	published lower band edge before V01; outside band beyond this exact point; do not extrapolate; not a legal prohibition
+144025000	VHF	internal	V01	V02	ato926 table XV V01/V02	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V01 and V02; no positive segment finding at exact Hz; not a legal prohibition
+144110000	VHF	internal	V02	V03	ato926 table XV V02/V03	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V02 and V03; no positive segment finding at exact Hz; not a legal prohibition
+144150000	VHF	internal	V03	V04	ato926 table XV V03/V04	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V03 and V04; no positive segment finding at exact Hz; not a legal prohibition
+144180000	VHF	internal	V04	V05	ato926 table XV V04/V05	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V04 and V05; no positive segment finding at exact Hz; not a legal prohibition
+144275000	VHF	internal	V05	V06	ato926 table XV V05/V06	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V05 and V06; no positive segment finding at exact Hz; not a legal prohibition
+144300000	VHF	internal	V06	V07	ato926 table XV V06/V07	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V06 and V07; no positive segment finding at exact Hz; not a legal prohibition
+144360000	VHF	internal	V07	V08	ato926 table XV V07/V08	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V07 and V08; no positive segment finding at exact Hz; not a legal prohibition
+144400000	VHF	internal	V08	V09	ato926 table XV V08/V09	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V08 and V09; no positive segment finding at exact Hz; not a legal prohibition
+144500000	VHF	internal	V09	V10	ato926 table XV V09/V10	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V09 and V10; no positive segment finding at exact Hz; not a legal prohibition
+144600000	VHF	internal	V10	V11	ato926 table XV V10/V11	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V10 and V11; no positive segment finding at exact Hz; not a legal prohibition
+144900000	VHF	internal	V11	V12	ato926 table XV V11/V12	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V11 and V12; no positive segment finding at exact Hz; not a legal prohibition
+145000000	VHF	internal	V12	V13	ato926 table XV V12/V13	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V12 and V13; no positive segment finding at exact Hz; not a legal prohibition
+145100000	VHF	internal	V13	V14	ato926 table XV V13/V14	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V13 and V14; no positive segment finding at exact Hz; not a legal prohibition
+145200000	VHF	internal	V14	V15	ato926 table XV V14/V15	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V14 and V15; no positive segment finding at exact Hz; not a legal prohibition
+145500000	VHF	internal	V15	V16	ato926 table XV V15/V16	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V15 and V16; no positive segment finding at exact Hz; not a legal prohibition
+145565000	VHF	internal	V16	V17	ato926 table XV V16/V17	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V16 and V17; no positive segment finding at exact Hz; not a legal prohibition
+145575000	VHF	internal	V17	V18	ato926 table XV V17/V18	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V17 and V18; no positive segment finding at exact Hz; not a legal prohibition
+145790000	VHF	internal	V18	V19	ato926 table XV V18/V19	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V18 and V19; no positive segment finding at exact Hz; not a legal prohibition
+145800000	VHF	internal	V19	V20	ato926 table XV V19/V20	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V19 and V20; no positive segment finding at exact Hz; not a legal prohibition
+146000000	VHF	internal	V20	V21	ato926 table XV V20/V21	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V20 and V21; no positive segment finding at exact Hz; not a legal prohibition
+146390000	VHF	internal	V21	V22	ato926 table XV V21/V22	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V21 and V22; no positive segment finding at exact Hz; not a legal prohibition
+146600000	VHF	internal	V22	V23	ato926 table XV V22/V23	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V22 and V23; no positive segment finding at exact Hz; not a legal prohibition
+146990000	VHF	internal	V23	V24	ato926 table XV V23/V24	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V23 and V24; no positive segment finding at exact Hz; not a legal prohibition
+147400000	VHF	internal	V24	V25	ato926 table XV V24/V25	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V24 and V25; no positive segment finding at exact Hz; not a legal prohibition
+147590000	VHF	internal	V25	V26	ato926 table XV V25/V26	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of V25 and V26; no positive segment finding at exact Hz; not a legal prohibition
+148000000	VHF	external-high	V26	-	ato926 table XV V26 upper limit	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	published upper band edge after V26; outside band beyond this exact point; do not extrapolate; not a legal prohibition
+430000000	UHF	external-low	-	U01	ato926 table XVII U01 lower limit	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	published lower band edge before U01; outside band beyond this exact point; do not extrapolate; not a legal prohibition
+432000000	UHF	internal	U01	U02	ato926 table XVII U01/U02	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U01 and U02; no positive segment finding at exact Hz; not a legal prohibition
+432025000	UHF	internal	U02	U03	ato926 table XVII U02/U03	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U02 and U03; no positive segment finding at exact Hz; not a legal prohibition
+432100000	UHF	internal	U03	U04	ato926 table XVII U03/U04	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U03 and U04; no positive segment finding at exact Hz; not a legal prohibition
+432300000	UHF	internal	U04	U05	ato926 table XVII U04/U05	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U04 and U05; no positive segment finding at exact Hz; not a legal prohibition
+432400000	UHF	internal	U05	U06	ato926 table XVII U05/U06	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U05 and U06; no positive segment finding at exact Hz; not a legal prohibition
+432420000	UHF	internal	U06	U07	ato926 table XVII U06/U07	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U06 and U07; no positive segment finding at exact Hz; not a legal prohibition
+433000000	UHF	internal	U07	U08	ato926 table XVII U07/U08	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U07 and U08; no positive segment finding at exact Hz; not a legal prohibition
+433050000	UHF	internal	U08	U09	ato926 table XVII U08/U09	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U08 and U09; no positive segment finding at exact Hz; not a legal prohibition
+433150000	UHF	internal	U09	U10	ato926 table XVII U09/U10	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U09 and U10; no positive segment finding at exact Hz; not a legal prohibition
+434000000	UHF	internal	U10	U11	ato926 table XVII U10/U11	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U10 and U11; no positive segment finding at exact Hz; not a legal prohibition
+435000000	UHF	internal	U11	U12	ato926 table XVII U11/U12	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U11 and U12; no positive segment finding at exact Hz; not a legal prohibition
+438000000	UHF	internal	U12	U13	ato926 table XVII U12/U13	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U12 and U13; no positive segment finding at exact Hz; not a legal prohibition
+439000000	UHF	internal	U13	U14	ato926 table XVII U13/U14	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	shared boundary of U13 and U14; no positive segment finding at exact Hz; not a legal prohibition
+440000000	UHF	external-high	U14	-	ato926 table XVII U14 upper limit	UNKNOWN	UNKNOWN	BOUNDARY_UNRESOLVED	published upper band edge after U14; outside band beyond this exact point; do not extrapolate; not a legal prohibition
