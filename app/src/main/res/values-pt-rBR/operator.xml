@@ -1,0 +1,29 @@
+<resources>
+    <string name="operator_title">Perfil do operador</string>
+    <string name="operator_notice">Opcional e salvo apenas neste dispositivo. A classe e a situação da estação são declaradas por você. O app não verifica sua autorização.</string>
+    <string name="operator_call">Indicativo da estação (opcional)</string>
+    <string name="operator_hint">Até 64 caracteres. A classe não é inferida.</string>
+    <string name="operator_issuer">País de emissão da habilitação</string>
+    <string name="operator_class">Classe COER declarada</string>
+    <string name="operator_credential">Situação da habilitação</string>
+    <string name="operator_operation">Local de operação</string>
+    <string name="operator_presence">Contexto de operação</string>
+    <string name="operator_station">Licença da estação e autorização</string>
+    <string name="operator_domestic">Doméstico</string>
+    <string name="operator_visitor">Visitante</string>
+    <string name="operator_br">Brasil</string>
+    <string name="operator_other">Fora do Brasil</string>
+    <string name="operator_unknown">Não informado</string>
+    <string name="operator_current">Vigente</string>
+    <string name="operator_inactive">Não vigente</string>
+    <string name="operator_foreign">O escopo cobre apenas a operação doméstica no Brasil. Habilitações estrangeiras não são convertidas.</string>
+    <string name="operator_save">Confirmar e salvar</string>
+    <string name="operator_clear">Limpar perfil</string>
+    <string name="operator_cancel">Cancelar</string>
+    <string name="operator_confirm">Remover o perfil local e descartar estas alterações? Os dados do rádio serão mantidos.</string>
+    <string name="operator_failed">Não foi possível aplicar as alterações. Tente novamente.</string>
+    <string name="operator_unreadable">Não foi possível ler o perfil. Tente novamente ou limpe o perfil para recomeçar.</string>
+    <string name="operator_retry">Tentar novamente</string>
+    <string name="operator_busy">Aguarde…</string>
+    <string name="operator_saved">Última confirmação em %1$s</string>
+</resources>

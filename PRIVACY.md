@@ -1,6 +1,6 @@
 # Ham Config Privacy Policy
 
-**Effective date:** 2026-12-30
+**Effective date:** 2026-12-31
 **App:** Ham Config (`org.hamconfig`)
 **Developer:** Guionardo Furlan (PU5AGE), Blumenau, Santa Catarina, Brazil
 **Contact:** https://github.com/guionardo/ham-config/issues
@@ -14,6 +14,11 @@ the user's device.
 
 ## Information processed on your device
 
+- **Optional operator profile:** The station callsign, issuing and operating
+  territories, declared class and status stay in app-private storage excluded
+  from Android Auto Backup. Use **Operator profile → Clear profile** to remove
+  the saved declaration. It is separate from radio backups and CSV exports.
+  There is no location request or online lookup for this feature.
 - **Radio backups and configuration data:** Complete radio images, metadata
   sidecars, and edited configurations are stored locally in the app's external
   files directory (`backups/`). These files may contain your radio channels and
