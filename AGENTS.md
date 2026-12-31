@@ -57,6 +57,37 @@ and Codex).
   clear app data or overwrite pending edits. Restore the device's theme and
   orientation after testing.
 
+## Android UI Localization
+
+- English is the default/fallback locale and Brazilian Portuguese (pt-BR) is
+  a required MVP locale. Follow Android's selected system/app locale; UI
+  language is independent of operator credential, operating jurisdiction,
+  callsign and radio model. Do not introduce an app language selector or
+  additional supported locales without a separate decision.
+- From #24 onward, every new or materially changed user-facing string must
+  have equivalent English and pt-BR resources in `res/values/` and
+  `res/values-pt-rBR/`. Use named string/plural resources and Compose
+  localization APIs (such as `stringResource`); do not hard-code UI copy in
+  composables. Include dialogs, status/errors, validation, accessibility
+  labels/content descriptions and action labels. Preserve technical names,
+  protocol identifiers and literal data where translation is inappropriate.
+- Keep placeholders/types, plural semantics and escaping equivalent between
+  locales. Do not concatenate translatable sentence fragments; use formatted
+  resources so translators can reorder arguments. Check text expansion and
+  semantics/accessibility in both locales.
+- Format display numbers/dates and parse user input with the intended locale;
+  test decimal separator behavior and exact frequency precision. Store and
+  evaluate frequencies as integer Hz. Keep CHIRP CSV, radio protocols,
+  persisted values and machine-readable identifiers locale-independent; no
+  locale-dependent rounding or conversion of technical values.
+- For each new or changed frontend flow, verify matching resource keys and
+  format arguments in en and pt-BR, test applicable locale-sensitive input
+  and behavior, and qualify both languages per the Android UI validation
+  protocol. Record actual evidence and any gaps; do not claim unchecked
+  locales passed. The existing untranslated baseline is tracked for the
+  translation/terminology audit in #27, not a license to add untranslated
+  text. Spanish and further locales are future work, not MVP requirements.
+
 ## Mandatory Git Worktree Workflow for Issue Implementation
 
 Every coding agent (including Codex and OpenCode) **must** implement each
