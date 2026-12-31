@@ -13,6 +13,29 @@ import org.junit.Test
 
 class RadioConfigurationCodecTest {
     @Test
+    fun `settings edits follow decoded fields and reject unsupported values before creating a draft`() {
+        val uv = RadioConfigurationCodecs.forModel(RadioModel.BAOFENG_UV5R).decode(blankUv5rImage())
+        val rt = RadioConfigurationCodecs.forModel(RadioModel.RETE_VIS_RT85).decode(blankRt85Image())
+        for (configuration in listOf(uv, rt)) {
+            for (field in configuration.settings) {
+                assertNull(configuration.withSettingValue(field.id, field.minValue - 1))
+                assertNull(configuration.withSettingValue(field.id, field.maxValue + 1))
+                assertNull(configuration.withSettingValue(field.id, field.value))
+                val next = if (field.value == field.minValue) field.maxValue else field.minValue
+                val edited = checkNotNull(configuration.withSettingValue(field.id, next))
+                assertEquals(configuration.channels, edited.channels)
+                assertEquals(
+                    configuration.settings.map { if (it.id == field.id) it.copy(value = next) else it },
+                    edited.settings,
+                )
+            }
+        }
+        assertNull(rt.withSettingValue(ConfigSettingIds.BACKLIGHT_TIMEOUT, 5))
+        assertNull(uv.withSettingValue("unknown", 1))
+        assertEquals(24, uv.settings.single { it.id == ConfigSettingIds.BACKLIGHT_TIMEOUT }.maxValue)
+    }
+
+    @Test
     fun `UV-5R channels and settings round trip while preserving unknown bytes`() {
         val codec = RadioConfigurationCodecs.forModel(RadioModel.BAOFENG_UV5R)
         val base = blankUv5rImage()
