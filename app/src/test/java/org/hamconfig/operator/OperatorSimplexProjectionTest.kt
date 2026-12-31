@@ -103,6 +103,37 @@ class OperatorSimplexProjectionTest {
     }
 
     @Test
+    fun inferredAndUnknownEvidenceNeverProduceDecidableCredentialStatus() {
+        for (evidence in listOf(Evidence.INFERRED, Evidence.UNKNOWN, Evidence.VERIFIED)) {
+            for (standing in Standing.entries) {
+                val projected = OperatorSnapshot(
+                    contextRevision = revision,
+                    issuer = Territory.BR,
+                    operation = Territory.BR,
+                    presence = Presence.DOMESTIC,
+                    stationAuthorization = Standing.UNKNOWN,
+                    qualifications = listOf(
+                        Qualification(
+                            issuer = "BR",
+                            id = "COER.B",
+                            evidence = evidence,
+                            standing = standing,
+                            validity = Validity.Indeterminate,
+                            evidenceAsOf = date,
+                        ),
+                    ),
+                ).toSimplexContext()
+                val declaration = projected.qualifications.single()
+                assertEquals(
+                    if (evidence == Evidence.INFERRED) EvidenceKind.INFERRED else EvidenceKind.UNKNOWN,
+                    declaration.evidenceKind,
+                )
+                assertEquals(CredentialStatus.UNKNOWN, declaration.status)
+            }
+        }
+    }
+
+    @Test
     fun projectionNeverProducesVerifiedEvidenceOrIdentity() {
         val verified = OperatorSnapshot(
             contextRevision = revision,

@@ -229,6 +229,22 @@ class OperatorProfileTest {
     }
 
     @Test
+    fun reconfirmationAllowsSavingUnspecifiedStationStatus() {
+        store.save(profile).getOrThrow()
+        val model = editor()
+        model.edit(model.form!!.draft.changeCallsign("SYNTH /X"))
+        assertEquals(Standing.UNKNOWN, model.form!!.draft.station)
+        assertTrue(model.form!!.stationReconfirmation)
+        model.submit()
+        assertNull(model.form)
+        val saved = store.load().getOrThrow()!!
+        assertEquals("SYNTH /X", saved.declaration.callsign)
+        assertEquals(Standing.UNKNOWN, saved.declaration.station)
+        assertEquals(Coer.B, saved.declaration.coer)
+        assertEquals(Standing.CURRENT, saved.declaration.credential)
+    }
+
+    @Test
     fun editorCancelAndSaveKeepReconfirmedStationStateAcrossReopen() {
         store.save(profile).getOrThrow()
         val model = editor()

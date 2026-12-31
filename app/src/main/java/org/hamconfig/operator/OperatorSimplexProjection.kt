@@ -53,7 +53,7 @@ private fun Qualification.toSimplexDeclaration(): QualificationDeclaration {
         Evidence.VERIFIED -> EvidenceKind.UNKNOWN
     }
     val status = when {
-        evidence == Evidence.VERIFIED || evidence == Evidence.UNKNOWN -> CredentialStatus.UNKNOWN
+        evidence != Evidence.DECLARED -> CredentialStatus.UNKNOWN
         standing == Standing.CURRENT -> CredentialStatus.DECLARED_VALID
         standing == Standing.NOT_CURRENT -> CredentialStatus.INVALID
         else -> CredentialStatus.UNKNOWN
