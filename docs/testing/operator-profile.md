@@ -17,11 +17,13 @@ callsign is never used to infer class, issuer, territory or credential status.
 When the comparison value changes to a different value (including adding or
 removing an omitted callsign once a value or declared station status exists),
 the draft station license/authorization status resets to `UNKNOWN` and a
-polite live-region warning asks for reconfirmation before saving. Case and
-outer-whitespace changes keep the declared station status. Issuer, COER class,
-credential status, operating territory and domestic/visitor context stay
-unchanged by a callsign edit. On first use, entering a callsign while no saved
-profile and no declared station status exist does not show the warning.
+polite live-region warning offers reconfirmation to retain a known station
+status; saving with status `UNKNOWN`/unspecified remains possible and does not
+force a positive declaration. Case and outer-whitespace changes keep the
+declared station status. Issuer, COER class, credential status, operating
+territory and domestic/visitor context stay unchanged by a callsign edit. On
+first use, entering a callsign while no saved profile and no declared station
+status exist does not show the warning.
 
 ## Boundary for #34, #37 and #38
 
@@ -48,8 +50,13 @@ profile and no declared station status exist does not show the warning.
   DECLARED_VALID`, `NOT_CURRENT -> INVALID`, `UNKNOWN -> UNKNOWN`, validity
   `Indeterminate`, and `evidenceAsOf = confirmedOn`. `declaredConditions` is
   empty and `contextRevision` is the profile revision UUID string.
-  `Evidence.VERIFIED` or `Evidence.UNKNOWN` never produces verified evidence
-  or a decidable credential status. COER duration remains indeterminate,
+  Only `Evidence.DECLARED` produces a decidable credential status
+  (`CURRENT -> DECLARED_VALID`, `NOT_CURRENT -> INVALID`, `UNKNOWN -> UNKNOWN`).
+  Any non-`DECLARED` evidence maps to `CredentialStatus.UNKNOWN` while
+  preserving provenance: `INFERRED -> EvidenceKind.INFERRED`, and
+  `UNKNOWN`/`VERIFIED -> EvidenceKind.UNKNOWN` (never verified and never a
+  definite negative). Regression tests cover every standing for inferred,
+  unknown and verified evidence. COER duration remains indeterminate,
   independent of both standing fields. No positive decision follows from the
   profile alone; the #37 engine is unchanged and no live recommendations are
   introduced.
@@ -81,11 +88,12 @@ location or network. Use only synthetic values for device qualification.
 ## Reproduction
 
 Run `./scripts/verify.sh` (clean `test assembleDebug assembleRelease`). At
-commit `1310baf` it passed 238 JVM tests in each debug and release variant with
+commit `f44fcbe` it passed 240 JVM tests in each debug and release variant with
 zero failures, errors or skipped tests. `OperatorProfileTest` covers locale,
 normalization, namespace, visitor and credential transitions, callsign
-reconfirmation and preservation, revision invalidation, first use, save,
-restart, cancel, failure, retry, incompatible data and clear;
+reconfirmation and preservation (including saving an unspecified station
+status without forcing a positive declaration), revision invalidation, first
+use, save, restart, cancel, failure, retry, incompatible data and clear;
 `OperatorSimplexProjectionTest` covers the #37 mapping above; and
 `OperatorPrivacyBoundaryTest` covers source/storage boundaries. The helper
 tests pass with

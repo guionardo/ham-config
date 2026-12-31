@@ -3,11 +3,13 @@
 ## Revision and environment
 
 - Branch: `feat/36-operator-profile-completion`.
-- Tested app revision: `1310baf1744f42dbd209923a7f95178620d4cba4`
-  (`Keep operator dialog usable with IME and large text`). The installed app
-  had no source changes beyond this commit; during capture only the
-  screenshot/evidence files in this directory were uncommitted and were
-  committed after qualification.
+- Qualification revision: `1310baf1744f42dbd209923a7f95178620d4cba4`
+  (`Keep operator dialog usable with IME and large text`) for the full UI
+  matrix; review follow-up `f44fcbe303f4f6043aadb8d06d27f35a46370d90`
+  changed the projection status rule and reconfirmation copy, and the affected
+  physical reconfirmation screenshot was refreshed there. The installed app
+  had no source changes beyond those commits; only documentation/evidence
+  files were uncommitted during capture.
 - Physical device: Redmi Note 9S (Mi 9S global), Android 12 / API 31, app
   0.1.0 (1), 1080×2400 physical, 440 dpi, pt-BR. No radio was programmed.
 - API 26 emulator: disposable headless AOSP x86 AVD `ham36-api26`, Android
@@ -15,12 +17,14 @@
   emulator. Display was 320×640 at 160 dpi with `wm size 540x960` / `wm
   density 240` overrides; `screencap` PNGs are 320×640. The AVD was deleted
   after qualification.
-- Installed debug APK SHA-256:
-  `b0f16140b4e5691ce168d9790ab2ac94aea4e8d9c2baa09eb96d2b09c0b31a46`;
-  the same hash was verified on the physical device and at the emulator's
-  `/data/app/.../base.apk`.
-- Release unsigned APK SHA-256:
-  `972c81245851ad48ca4864510169a0b343240651e0352cea46ecc46b0fc14b3d`.
+- Installed debug APK SHA-256 at `f44fcbe`:
+  `926ddb08a170e3df5238bd3c45d0e67c00561ae004b6897f8462b3f28754a35e`;
+  the same hash was verified on the physical device at `/data/app/.../base.apk`.
+  The earlier API 26 run at `1310baf` used debug APK
+  `b0f16140b4e5691ce168d9790ab2ac94aea4e8d9c2baa09eb96d2b09c0b31a46`
+  verified at the emulator's `/data/app/.../base.apk`.
+- Release unsigned APK SHA-256 at `f44fcbe`:
+  `11364c559789137fd00de990e589e70e05c23e040f420f3a028356c73f92fe57`.
 - Synthetic data only: profile values `test1`/`test1X`/`TEST1X`, `SYNTH1`
   and `SYNTH2`, all made up for testing; no real station callsigns were
   entered. Physical radio data came from the existing synthetic test backup
@@ -29,13 +33,13 @@
 
 ## Build, tests and captures
 
-`./scripts/verify.sh` at `1310baf` completed `BUILD SUCCESSFUL in 5m 6s`
+`./scripts/verify.sh` at `f44fcbe` completed `BUILD SUCCESSFUL in 7m 45s`
 (95 actionable tasks, clean `test assembleDebug assembleRelease`):
-238 JVM tests in each debug and release variant, 0 failures, 0 errors,
+240 JVM tests in each debug and release variant, 0 failures, 0 errors,
 0 skipped. `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'`
 passed 9 tests. All linked PNGs were produced by
-`scripts/capture-ui.sh capture` (serial `192.168.1.12:37007` on the physical
-device, `emulator-5556` on API 26) with focus and stable-hierarchy checks
+`scripts/capture-ui.sh capture` (physical device via ADB, `emulator-5556` on
+API 26) with focus and stable-hierarchy checks
 before and after capture, then visually inspected before `publish
 --visual-confirmed`. The helper's title check requires the dialog title to be
 visible, so lower fields in the landscape, API 26 and large-text views were
@@ -48,7 +52,7 @@ hiding the title in the image.
 |---|---|---|---|---|
 | Compact light, channel editor with unsaved live draft | Channels tab selected, `Loaded uv5r-…`, `Edit channel`, `TALK12X` (7/7), original editor context | [compact-light-channels-draft-preserved.png](compact-light-channels-draft-preserved.png) | Hierarchy + visual | Pass |
 | Compact light, first use / cleared profile | Operator dialog, unspecified issuer/territory/status, no saved confirmation date, no warning | [compact-light-operator-empty.png](compact-light-operator-empty.png) | Hierarchy + visual | Pass |
-| Compact light, reconfirmation warning | Callsign `test1X`; station license/authorization reset to `Não informado`; warning text; COER B, credential `Vigente`, issuer/territory/presence unchanged | [compact-light-operator-reconfirm.png](compact-light-operator-reconfirm.png) | Hierarchy + visual | Pass |
+| Compact light, reconfirmation warning | Callsign `test1X`; station license/authorization reset to `Não informado`; warning explains reconfirmation retains a known status or saves as unspecified; COER B, credential `Vigente`, issuer/territory/presence unchanged | [compact-light-operator-reconfirm.png](compact-light-operator-reconfirm.png) | Hierarchy + visual | Pass |
 | Compact light, IME/autofocus and scrolling | Callsign field focused, Gboard visible; dialog resized above IME. Swiping inside the dialog brought `Confirmar e salvar`, `Cancelar` and `Limpar perfil` into the hierarchy above the keyboard | [compact-light-operator-ime.png](compact-light-operator-ime.png) | Hierarchy + visual + scroll check | Pass |
 | Compact light, saved profile at 1.5 font scale | Persisted `BR/B/Vigente/Brasil/Doméstico/Vigente` and `SYNTH1` after cold launch; large text wraps legibly and scrolls | [compact-light-operator-saved-large-font.png](compact-light-operator-saved-large-font.png) | Hierarchy + visual + scroll check | Pass |
 | Compact dark, unsaved declaration | Dark theme, same synthetic BR/BR domestic class B declaration with both statuses `Vigente`; retained after light/dark and rotation changes | [compact-dark-operator-declaration.png](compact-dark-operator-declaration.png) | Hierarchy + visual | Pass |
@@ -93,6 +97,13 @@ hiding the title in the image.
   removal confirmation; Cancel kept the saved profile. Confirming removal
   deleted `no_backup/operator.bin`, returned to the editor with `TALK12X`
   still present, and reopening showed the empty first-use form.
+- **Reconfirmation does not force a positive declaration (`f44fcbe`):** With
+  the warning visible for `test1X` and station `Não informado`, tapping
+  `Confirmar e salvar` closed the dialog and persisted the unspecified station
+  status (`operator.bin` SHA-256 changed from `3a5833b2…` to `e552a449…`);
+  reopening showed `test1X` + `Não informado` with no warning. The profile was
+  then cleared, leaving `no_backup` empty. `OperatorProfileTest` covers the
+  same non-blocking save path.
 - **Corrupt storage recovery:** Appending one byte to the synthetic
   `operator.bin` produced `Não foi possível ler o perfil…` with Retry, Cancel
   and Clear. Retry and Cancel left the corrupted file and hash unchanged
@@ -115,8 +126,7 @@ hiding the title in the image.
   saving created `no_backup/operator.bin`. Reopening showed `Last confirmed on
   2026-12-31` and the saved values. Appending `X` (`SYNTH2X`) reset station
   license to `Unspecified`, kept COER B / credential `Current` / issuer /
-  operation / context, and displayed `The callsign changed. Confirm the
-  station license and authorization status again before saving.` Back/Cancel
+  operation / context, and displayed the reconfirmation warning. Back/Cancel
   preserved saved `SYNTH2`. `Clear profile` showed the English confirmation
   and removed `no_backup/operator.bin`.
 - **API 26 pt-BR:** After changing only the emulator locale to pt-BR, the
