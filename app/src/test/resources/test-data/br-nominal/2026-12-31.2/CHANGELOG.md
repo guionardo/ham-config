@@ -36,11 +36,14 @@ approval and not a production dataset.** Date: 2026-12-31.
   applicability unknown, and outside-scope 14.200 MHz.
 * Added `review-status.tsv` with pending independent review/sign-off fields for
   N01-N08, all 40 rows and all 16 source ledger entries, plus
-  `reviewer-checklist.md` with the human-readable N01-N08 table and explicit
-  blockers versus out-of-scope exclusions.
-* Added `encoding-contract.md` documenting the actual #37 schema contract,
-  why the snapshot is not loaded as policy JSON, and prerequisites before a
-  future export/activation.
+  `reviewer-checklist.md` with the human-readable N01-N08 table, material
+  sign-off questions and out-of-scope/non-blocking exclusions (including
+  normative endpoint inclusivity and callsign-hint ambiguities).
+* Added `encoding-contract.md` documenting what the actual #37 schema already
+  expresses (including generic UNKNOWN raster via partial RASTER coverage and
+  arbitrary condition tokens/CALLING), the remaining agreed projection/metadata
+  and precise-reason gaps, why the snapshot is not loaded as policy JSON, and
+  prerequisites before a future export/activation.
 * Added `checksums.sha256` covering all sibling snapshot files; tests pin its
   digest and verify each entry.
 

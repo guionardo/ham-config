@@ -20,10 +20,14 @@ Three distinct events are preserved:
    53500.061627/2023-67, SEI **11471596**, CRC **BBD9345D**, signature indicated
    05/02/2024. Two blocks: table XX (13 cm) row 2304.1-2304.3 changes modes;
    old IDG 6.10 is deleted and old 6.11-13 renumbered 6.10-12. Tables XV/XVII
-   are untouched. Prior HTML hash
+   are untouched. One later automated retry returned a consultation error, but
+   a subsequent direct browser opening of the SEI publication succeeded and
+   the whole document/signature block were read ([retrieval evidence](https://github.com/guionardo/ham-config/issues/34#issuecomment-8259253529)).
+   Prior HTML hash
    `d474b5ce8215997bf65a15b330349a3b035d19dc14301b2971adbf3c490d96d1`
-   remains an HTML-byte hash only; maintainer confirmed authentication through
-   a separate chat transcription, with no new digest recorded.
+   remains an HTML-byte hash only; maintainer also confirmed authentication
+   through a separate chat transcription, and no new remote-byte digest was
+   calculated.
 
 The original act is SEI **11458378**, CRC **70776DC2**, process
 53500.061627/2023-67, signature indicated 02/02/2024. The maintainer reported
@@ -113,7 +117,10 @@ No universal simplex raster is demonstrated. Sections 6.8-9 and 9-10 concern
 repeater/IVG channelization; table formatting, radio tuning steps and
 enumeration grids do not create a regulatory raster. Where raster applicability
 is material and unresolved, result remains `UNKNOWN` with no positive
-suggestion. Exact Hz only; no RF margin or rounding.
+suggestion. Exact Hz only; no RF margin or rounding. Legal/normative endpoint
+inclusivity may remain unresolved if independent review accepts the derived
+strict-interior product scope; it is not required to convert excluded exact
+edges into positive or legally prohibited findings.
 
 ## BR-N05 — deferred
 
@@ -125,11 +132,14 @@ They are documented exclusions, never silently allowed; future #35 work.
 
 RGST 777 and Ato 3448 establish manual declared class A/B/C as the MVP input.
 The transcription confirms unresolved table II items: SP `PV2 KAA-YZZ` under
-column C alongside `PU2` (12.10.3 tension); PR `PR2 AA e ZZ`; table III
+column C alongside `PU2` (12.10.3 tension); SP `PR2 AA e ZZ` (the literal
+`PR2` prefix is São Paulo, not Paraná, in authenticated Table II); table III
 Antarctic `PU0` three-letter limit versus textual two-or-three; suffix-group
 exclusion 12.2 including QAA-QZZ; foreigners/special stations and table IV/V
 not ordinary domestic hints. No callsign inference, identity verification or
-location inference is activated. CP 39/2026 remains monitored separately.
+location inference is activated. These hint-case ambiguities are excluded from
+MVP hints and are not prerequisites for domestic declared-class coverage.
+CP 39/2026 remains monitored separately.
 
 ## BR-N07 — advisory inputs
 
@@ -139,9 +149,13 @@ selection is product guidance, not a live occupancy check.
 
 ## BR-N08 — independent review and qualification gate
 
-Independent human review must compare primary originals, resolve the N01/N02/
-N03/N04/N06 questions, record review date/scope/approval and independently sign
-the expected findings and rows. Until then G1 and production publication remain
-blocked. Corrections are published only as new immutable snapshot directories
-with new hashes and changelog; stale or disputed coverage is withdrawn before
-requalification.
+Independent human review must compare primary originals, review the material
+N01/N02/N03/N04/N06 questions, record review date/scope/approval and
+independently sign the expected findings and rows. Deliberately excluded scope
+(legal endpoint inclusivity if the derived interior scope is accepted, and
+callsign-hint ambiguities) may remain unresolved without blocking declared-class
+coverage. Material unresolved raster/priority/footprint conditions must
+suppress affected positive findings. Until the required sign-off exists, G1 and
+production publication remain blocked. Corrections are published only as new
+immutable snapshot directories with new hashes and changelog; stale or disputed
+coverage is withdrawn before requalification.

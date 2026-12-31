@@ -113,18 +113,23 @@ both columns independently from evaluator output.
 
 ## #37 contract check and activation boundary
 
-The actual e7db7df `SimplexPolicyLoader` contract (schema version 1) can store
-integer-Hz intervals with `lowInclusive`/`highInclusive` flags and separate
-coverage/rules for `ANALOG_FM`, `SIMPLEX_CONVERSATION`/`CALLING` and `BR`
-projected from #36. It cannot reliably distinguish this **derived product
-scope** from normative boundary semantics, nor represent unresolved raster
-applicability without either inventing a raster or emitting
-`NORMATIVE_NO_NORMATIVE_RASTER`/`NOT_APPLICABLE`. It also lacks a condition
-vocabulary for priority non-interference evidence and footprint-dependent
-nominal restrictions. Therefore this snapshot stays TSV/reference-only: **no
-policy JSON, no engine change, no loader trust entry, no production asset**.
-Details and the export prerequisites are in
-[encoding-contract.md](encoding-contract.md).
+The actual `9cf19378` `SimplexPolicyLoader` contract (schema version 1) can
+store integer-Hz intervals with `lowInclusive`/`highInclusive` flags and
+separate coverage/rules for `ANALOG_FM`, `SIMPLEX_CONVERSATION`/`CALLING` and
+`BR` projected from #36. It can already express conservative generic raster
+`UNKNOWN` through matched `PARTIAL` coverage that includes the `RASTER`
+dimension without raster rules (no invented origin/step), and it has arbitrary
+`requiredConditions` tokens, `declaredConditions` true/false/unknown,
+`dependsOnFootprint`, `ApplicationPurpose.CALLING` and calling advice.
+
+Remaining gaps are agreed projection/metadata and precise reasons: it cannot
+reliably distinguish this **derived product scope** from normative boundary
+semantics, lacks a dedicated unresolved raster-applicability reason, and needs
+agreed condition identifiers/evidence semantics for priority non-interference,
+explicit calling at 146.520 MHz and footprint-dependent restrictions. Therefore
+this snapshot stays TSV/reference-only: **no policy JSON, no engine change, no
+loader trust entry, no production asset**. Details and the export prerequisites
+are in [encoding-contract.md](encoding-contract.md).
 
 ## Reproduction and handoff
 
@@ -143,7 +148,9 @@ production activation. `BrazilNominalEvidenceTest` still verifies the untouched
 claimed or performed.
 
 G1 remains pending until an independent human reviews the sources,
-interpretations, boundary/raster questions and oracle in
-[reviewer-checklist.md](reviewer-checklist.md) and
-[review-status.tsv](review-status.tsv). #34 stays open. Corrections require a
-new immutable snapshot directory with new hashes and changelog.
+interpretations, derived product scope, material raster/condition suppression
+and oracle in [reviewer-checklist.md](reviewer-checklist.md) and
+[review-status.tsv](review-status.tsv). Legal endpoint inclusivity and
+callsign-hint ambiguities may remain excluded if independent review accepts the
+derived scope and manual declared-class coverage. #34 stays open. Corrections
+require a new immutable snapshot directory with new hashes and changelog.

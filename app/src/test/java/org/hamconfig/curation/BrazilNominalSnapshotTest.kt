@@ -3,6 +3,7 @@ package org.hamconfig.curation
 import java.security.MessageDigest
 import org.hamconfig.simplex.SimplexProductionTrust
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,7 +106,7 @@ class BrazilNominalSnapshotTest {
         val checksums = text(edition22, "checksums.sha256")
         assertEquals(
             "checksums.sha256",
-            "cd7ed1895af55009e356466e4cbb048d8e5c065a270a220ca684aac51281cc6d",
+            "af313e46fb80d6ff60b979fa593e5cb1af8354670be0f90e07bbd5b48e7899b4",
             sha256(checksums.toByteArray()),
         )
         val entries = checksums.trimEnd().lines().associate { line ->
@@ -182,8 +183,15 @@ class BrazilNominalSnapshotTest {
             assertEquals(id, "-", sources.getValue(id)[6])
         }
         // Prior HTML/BSE hashes are not relabelled as PDF hashes.
-        assertEquals("d474b5ce8215997bf65a15b330349a3b035d19dc14301b2971adbf3c490d96d1", sources.getValue("sei11471596")[6])
-        assertTrue(sources.getValue("sei11471596")[1].contains("HTML"))
+        val sei = sources.getValue("sei11471596")
+        assertEquals("d474b5ce8215997bf65a15b330349a3b035d19dc14301b2971adbf3c490d96d1", sei[6])
+        assertTrue(sei[1].contains("HTML"))
+        assertEquals("-", sei[5])
+        assertTrue(sei[9].contains("direct browser opening of the SEI publication succeeded"))
+        assertEquals(
+            "https://github.com/guionardo/ham-config/issues/34#issuecomment-8259253529",
+            sei[16],
+        )
         assertTrue(sources.getValue("ato3448")[1].contains("HTML"))
         assertEquals("-", sources.getValue("dou826")[6])
         assertEquals("-", sources.getValue("dou926")[6])
@@ -371,6 +379,12 @@ class BrazilNominalSnapshotTest {
     fun reviewerSignoffRemainsPendingForAllSourcesRowsAndRequirements() {
         val sourceIds = records(edition22, "sources.tsv").map { it[0] }.toSet()
         val rowIds = segments(edition22).map { it.id }.toSet()
+        val snapshotFiles = setOf(
+            "README.md", "CHANGELOG.md", "reconciliation.md", "encoding-contract.md",
+            "reviewer-checklist.md", "segments.tsv", "expectations.tsv", "sources.tsv",
+            "coverage.tsv", "cases.tsv", "review-status.tsv", "checksums.sha256",
+        )
+        val rowLocator = Regex("^ato926 table (XV|XVII) (V\\d{2}|U\\d{2})$")
         val cells = records(edition22, "review-status.tsv")
         assertEquals(9, cells.first().size)
         assertEquals(8 + sourceIds.size + rowIds.size, cells.size)
@@ -393,6 +407,23 @@ class BrazilNominalSnapshotTest {
             assertTrue(row[2].contains("PENDING") || row[2].contains("DEFERRED") ||
                 row[2].contains("ADVISORY_ABSENT") || row[2].contains("PARTIAL") ||
                 row[2].contains("AGENT_FIDELITY"))
+            for (rawRef in row[3].split(';')) {
+                val ref = rawRef.trim()
+                assertTrue("blank evidenceRef in ${row[0]} ${row[1]}", ref.isNotEmpty())
+                val locator = rowLocator.matchEntire(ref)
+                if (locator != null) {
+                    assertEquals("ROW", row[0])
+                    assertTrue("ato926" in sourceIds)
+                    assertEquals(row[1], locator.groupValues[2])
+                    assertEquals(if (row[1].startsWith("V")) "XV" else "XVII", locator.groupValues[1])
+                } else {
+                    val resolves = ref in sourceIds || (
+                        ref in snapshotFiles &&
+                            javaClass.getResource("/test-data/br-nominal/$edition22/$ref") != null
+                        )
+                    assertTrue("unresolved evidenceRef '$ref' in ${row[0]} ${row[1]}", resolves)
+                }
+            }
         }
         assertTrue(nRows.getValue("N04")[2].contains("PRODUCT_SCOPE_APPROVED_BY_MAINTAINER"))
         assertTrue(nRows.getValue("N04")[2].contains("PENDING"))
@@ -401,6 +432,15 @@ class BrazilNominalSnapshotTest {
         assertEquals("PENDING_INDEPENDENT_ORACLE_AND_SIGNOFF", nRows.getValue("N08")[2])
         assertTrue(rowRows.values.all { it[2] == "PENDING_INDEPENDENT_ROW_SIGNOFF" })
         assertTrue(sourceRows.values.all { it[2] == "PENDING_INDEPENDENT_SOURCE_REVIEW" })
+
+        val checklist = text(edition22, "reviewer-checklist.md")
+        assertFalse(checklist.contains("ato926-html"))
+        assertFalse(checklist.contains("ato3448-html"))
+        assertTrue(checklist.contains("Legal/normative endpoint inclusivity may remain unresolved"))
+        assertTrue(checklist.contains("not prerequisites for domestic declared-class coverage"))
+        val reconciliation = text(edition22, "reconciliation.md")
+        assertTrue(reconciliation.contains("SP `PR2 AA e ZZ`"))
+        assertFalse(reconciliation.contains("PR `PR2 AA e ZZ`"))
     }
 
     @Test
@@ -409,11 +449,21 @@ class BrazilNominalSnapshotTest {
         assertNull(javaClass.getResourceAsStream("/test-data/br-nominal/$edition22/policy.json"))
         val contract = text(edition22, "encoding-contract.md")
         assertTrue(contract.contains("lowInclusive=false, highInclusive=false"))
+        assertTrue(contract.contains("PARTIAL"))
+        assertTrue(contract.contains("COVERAGE_CURRENT_PARTIAL"))
         assertTrue(contract.contains("NORMATIVE_NO_NORMATIVE_RASTER"))
+        assertTrue(contract.contains("requiredConditions"))
+        assertTrue(contract.contains("declaredConditions"))
+        assertTrue(contract.contains("ApplicationPurpose.CALLING"))
         assertTrue(contract.contains("No policy JSON"))
         assertTrue(contract.contains("Retain TSV/reference data"))
+        assertTrue(contract.contains("not a tested engine"))
+        assertTrue(contract.contains("synthetic contract proof belongs to future contract work"))
+        assertFalse(contract.contains("Unresolved raster applicability has no representation"))
         val readme = text(edition22, "README.md")
         assertTrue(readme.contains("Unqualified, test only. Zero active coverage."))
         assertTrue(readme.contains("G1-G5 remain pending"))
+        assertTrue(readme.contains("conservative generic raster"))
+        assertFalse(readme.contains("cannot represent unresolved raster applicability"))
     }
 }
