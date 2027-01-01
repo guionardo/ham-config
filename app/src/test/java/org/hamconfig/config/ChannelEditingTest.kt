@@ -93,6 +93,26 @@ class ChannelEditingTest {
     )
 
     @Test
+    fun `manual editor distinguishes invalid RX from shifted and split TX errors`() {
+        val config = configuration()
+        val base = ChannelEditorForm.fromChannel(config.channels.first(), uv5r, Locale.US)
+        val invalidRx = base.copy(rxFrequencyText = "1146.940")
+        val shifted = base.copy(rxFrequencyText = "136.1", duplex = Duplex.MINUS, offsetFrequencyText = "0.600")
+        val split = base.copy(duplex = Duplex.SPLIT, offsetFrequencyText = "520.010")
+        for ((form, field) in listOf(
+            invalidRx to ChannelEditorField.RX_FREQUENCY,
+            shifted to ChannelEditorField.DUPLEX,
+            split to ChannelEditorField.DUPLEX,
+        )) {
+            val analysis = ChannelEditorRules.analyze(form, config, originalLocation = 0, Locale.US)
+            assertFalse(analysis.isValid)
+            assertEquals(setOf(field), analysis.fieldIssues.keys)
+            val candidate = checkNotNull(analysis.candidate)
+            assertTrue(ChannelListRules.saveChannel(config, 0, candidate) is ChannelSaveOutcome.Rejected)
+        }
+    }
+
+    @Test
     fun `model capabilities drive capacity position range and name length`() {
         assertEquals(128, ChannelListRules.capacity(uv5r))
         assertEquals(0..127, uv5r.locationRange)
