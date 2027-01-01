@@ -1,6 +1,8 @@
 package org.hamconfig.debug
 
 import android.Manifest
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,10 +10,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import org.hamconfig.R
 import org.hamconfig.config.ChannelEditorForm
 import org.hamconfig.config.ChannelListRules
@@ -40,8 +45,14 @@ import org.hamconfig.diagnostics.RecoveryAction
 import org.hamconfig.diagnostics.RecoveryConfirmation
 import org.hamconfig.diagnostics.RecoveryRequirement
 import org.hamconfig.diagnostics.StatusNotice
+import org.hamconfig.radio.BackupOrigin
 import org.hamconfig.radio.BackupSourceBinding
+import org.hamconfig.radio.RadioIdentity
 import org.hamconfig.radio.RadioModel
+import org.hamconfig.radio.StoredBackup
+import java.io.File
+import java.time.Instant
+import java.util.Locale
 import org.hamconfig.ui.DiagnosticScreen
 import org.hamconfig.ui.theme.HamConfigTheme
 import org.hamconfig.usb.UsbDeviceSummary
@@ -78,7 +89,22 @@ class DiagnosticSimulationActivity : ComponentActivity() {
             ) { result ->
                 state = state.copy(locationPermissionGranted = result.values.any { it })
             }
-            val dark = (interactive && intent.getBooleanExtra("dark", false)) || isSystemInDarkTheme()
+            val dark = intent.getBooleanExtra("dark", false) || isSystemInDarkTheme()
+            val localeTag = intent.getStringExtra("locale")
+            val currentContext = LocalContext.current
+            val localizedContext = remember(localeTag, currentContext) {
+                if (localeTag.isNullOrBlank()) {
+                    currentContext
+                } else {
+                    val configuration = Configuration(applicationContext.resources.configuration)
+                    configuration.setLocale(Locale.forLanguageTag(localeTag))
+                    applicationContext.createConfigurationContext(configuration)
+                }
+            }
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration,
+            ) {
             HamConfigTheme(darkTheme = dark) {
                 DiagnosticScreen(
                     state = state,
@@ -106,7 +132,11 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     onDiscardConfiguration = {},
                     onLoadBackup = {},
                     onRefreshBackups = {},
-                    onRemoveBackups = {},
+                    onRequestCloseActiveImage = {},
+                    onRenameBackup = { _, _ -> },
+                    onSetBackupProtected = { _, _ -> },
+                    onExportBackup = {},
+                    onDeleteBackups = {},
                     onOpenChannelEditor = { _, _ -> },
                     onUpdateChannelEditorForm = {},
                     onCloseChannelEditor = {},
@@ -181,12 +211,14 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     },
                     initialTab = when {
                         scenario == SCENARIO_RT85 -> "settings"
+                        scenario.startsWith("backups") -> "backups"
                         scenario.startsWith("channels") ||
                             scenario.startsWith("channel-editor") ||
                             assistantScenario -> "channels"
                         else -> "radio"
                     },
                 )
+            }
             }
         }
     }
@@ -457,6 +489,12 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     localImage = base.localImage.copy(hasDraft = true),
                 )
             }
+            SCENARIO_BACKUPS_LIST,
+            SCENARIO_BACKUPS_UNPROTECT,
+            SCENARIO_BACKUPS_DELETE_CONFIRM,
+            SCENARIO_BACKUPS_RENAME -> base.copy(
+                savedBackups = sampleBackups(),
+            )
             else -> base
         }
     }
@@ -607,6 +645,96 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         )
     }
 
+    private fun sampleBackups(): List<StoredBackup> {
+        fun identity(model: RadioModel, firmware: String, base: String) = RadioIdentity(
+            model = model,
+            identHex = if (model == RadioModel.BAOFENG_UV5R) "AA 42 46 42 32 39 31 DD"
+            else "FE FE EF EE E1 55 56 38 38 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 FD",
+            firmwareLabel = firmware,
+            firmwareHex = if (model == RadioModel.BAOFENG_UV5R) "20 20 56 65 72 20 20 42 46 42 32 39 31 20"
+            else "55 56 38 38",
+            baseType = base,
+            isOriginalFirmware = if (model == RadioModel.BAOFENG_UV5R) false else null,
+        )
+        return listOf(
+            StoredBackup(
+                imageFile = File("/simulated/uv5r-simulated.img"),
+                metadataFile = File("/simulated/uv5r-simulated.txt"),
+                model = RadioModel.BAOFENG_UV5R,
+                identity = identity(RadioModel.BAOFENG_UV5R, "HN5RV011", "N5RV"),
+                sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                size = 0x1948,
+                name = "Field HT",
+                protected = true,
+                origin = BackupOrigin.RADIO_READ,
+                savedAt = Instant.parse("2027-01-01T10:15:00Z"),
+                lastReadAt = Instant.parse("2027-01-01T11:30:00Z"),
+                readCount = 2,
+                sequence = 2L,
+            ),
+            StoredBackup(
+                imageFile = File("/simulated/uv5r-before-edit.img"),
+                metadataFile = File("/simulated/uv5r-before-edit.txt"),
+                model = RadioModel.BAOFENG_UV5R,
+                identity = identity(RadioModel.BAOFENG_UV5R, "Ver  BFB291", "BFB"),
+                sha256 = "2222222222222222222222222222222222222222222222222222222222222222",
+                size = 0x1948,
+                name = "Before repeater edit",
+                protected = true,
+                origin = BackupOrigin.RADIO_READ,
+                savedAt = Instant.parse("2026-12-30T18:20:00Z"),
+                lastReadAt = Instant.parse("2026-12-30T18:20:00Z"),
+                readCount = 1,
+                sequence = 1L,
+            ),
+            StoredBackup(
+                imageFile = File("/simulated/uv5r-local-edit.img"),
+                metadataFile = File("/simulated/uv5r-local-edit.txt"),
+                model = RadioModel.BAOFENG_UV5R,
+                identity = identity(RadioModel.BAOFENG_UV5R, "Ver  BFB291", "BFB"),
+                sha256 = "3333333333333333333333333333333333333333333333333333333333333333",
+                size = 0x1948,
+                name = "Local edit",
+                protected = false,
+                origin = BackupOrigin.CONFIGURATION_EDIT,
+                savedAt = Instant.parse("2026-12-31T09:05:00Z"),
+                lastReadAt = null,
+                readCount = 0,
+                sequence = 3L,
+            ),
+            StoredBackup(
+                imageFile = File("/simulated/rt85-bench.img"),
+                metadataFile = File("/simulated/rt85-bench.txt"),
+                model = RadioModel.RETE_VIS_RT85,
+                identity = identity(RadioModel.RETE_VIS_RT85, "UV88", "UV88"),
+                sha256 = "4444444444444444444444444444444444444444444444444444444444444444",
+                size = 0x22A0,
+                name = "RT85 bench",
+                protected = false,
+                origin = BackupOrigin.RADIO_READ,
+                savedAt = Instant.parse("2026-12-29T14:40:00Z"),
+                lastReadAt = Instant.parse("2026-12-29T14:40:00Z"),
+                readCount = 1,
+                sequence = 4L,
+            ),
+            StoredBackup(
+                imageFile = File("/simulated/legacy.img"),
+                metadataFile = File("/simulated/legacy.txt"),
+                model = RadioModel.BAOFENG_UV5R,
+                identity = identity(RadioModel.BAOFENG_UV5R, "Ver  BFB291", "BFB"),
+                sha256 = "5555555555555555555555555555555555555555555555555555555555555555",
+                size = 0x1948,
+                name = null,
+                protected = true,
+                origin = BackupOrigin.LEGACY_UNKNOWN,
+                savedAt = Instant.parse("2026-12-28T08:00:00Z"),
+                lastReadAt = Instant.parse("2026-12-28T08:00:00Z"),
+                readCount = 0,
+                sequence = 0L,
+            ),
+        )
+    }
+
     private fun sampleSummary(): BackupSummary {
         val model = RadioModel.BAOFENG_UV5R
         return BackupSummary(
@@ -674,6 +802,10 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         private const val SCENARIO_CHANNEL_EDITOR = "channel-editor"
         private const val SCENARIO_CHANNEL_EDITOR_CONFLICT = "channel-editor-conflict"
         private const val SCENARIO_CHANNEL_EDITOR_INVALID_INPUT = "channel-editor-invalid-input"
+        private const val SCENARIO_BACKUPS_LIST = "backups-list"
+        private const val SCENARIO_BACKUPS_UNPROTECT = "backups-unprotect"
+        private const val SCENARIO_BACKUPS_DELETE_CONFIRM = "backups-delete-confirm"
+        private const val SCENARIO_BACKUPS_RENAME = "backups-rename"
         private const val SCENARIO_SIMPLEX_ASSISTANT_ENTRY = "simplex-assistant-entry"
         private const val SCENARIO_SIMPLEX_ASSISTANT = "simplex-assistant"
         private const val SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE = "simplex-assistant-unavailable"

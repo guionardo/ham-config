@@ -158,6 +158,7 @@ private sealed interface PendingDraftAction {
     data class ReadRadio(val deviceId: Int, val model: RadioModel) : PendingDraftAction
     data class OpenBackup(val backup: StoredBackup) : PendingDraftAction
     data class ImportCsv(val uri: Uri) : PendingDraftAction
+    data object CloseActiveImage : PendingDraftAction
 }
 
 class DiagnosticsViewModel(application: Application) : AndroidViewModel(application) {
@@ -493,6 +494,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 executeReadRadio(action.deviceId, action.model)
             }
             is PendingDraftAction.OpenBackup -> executeLoadSavedBackup(action.backup)
+            PendingDraftAction.CloseActiveImage -> executeCloseActiveImage()
             is PendingDraftAction.ImportCsv -> {
                 val state = _uiState.value
                 val current = state.configuration ?: return
@@ -879,7 +881,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     val port = deviceLister.findPort(deviceId)
                         ?: throw IOException(app.getString(R.string.msg_no_port))
                     val image = driver.read(UsbSerialTransport(port, usbManager, driver.baudRate))
-                    val saved = backupStore.save(image)
+                    // Current radio protocols do not establish per-unit physical identity:
+                    // fail closed and persist a separate automatic backup.
+                    val saved = backupStore.saveAutomaticRead(image)
                     val configuration = RadioConfigurationCodecs.forModel(image.model).decode(image)
                     ReadOutcome(
                         image = image,
@@ -1751,7 +1755,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             runCatching {
                 val codec = RadioConfigurationCodecs.forModel(image.model)
                 val updated = codec.encode(image, configuration)
-                val saved = backupStore.save(updated)
+                val saved = backupStore.saveLocalEdit(updated)
                 AppliedConfiguration(
                     image = updated,
                     summary = BackupSummary(
@@ -1969,6 +1973,184 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun requestCloseActiveImage() {
+        if (_uiState.value.operation.isBusy) return
+        if (_uiState.value.lastBackup == null) return
+        if (!ensureDraftJournalWritable()) return
+        val description = app.getString(R.string.draft_prompt_close_image)
+        if (promptIfDirty(PendingDraftAction.CloseActiveImage, description)) return
+        executeCloseActiveImage()
+    }
+
+    private fun executeCloseActiveImage() {
+        if (_uiState.value.operation.isBusy) return
+        if (!ensureDraftJournalWritable()) return
+        val clearError = draftJournalCoordinator.clearForReplacement().exceptionOrNull()
+        if (clearError != null) {
+            setNotice(
+                app.getString(
+                    R.string.msg_draft_clear_failed,
+                    clearError.message ?: clearError.javaClass.simpleName,
+                ),
+                isError = true,
+            )
+            return
+        }
+        lastReadImage = null
+        _uiState.update { state ->
+            state.copy(
+                lastBackup = null,
+                configuration = null,
+                configDirty = false,
+                localImage = LocalImageState(),
+                channelEditor = null,
+                writeConfirmation = null,
+                draftPersistenceError = null,
+                draftRecoveryIssue = null,
+                notice = StatusNotice(app.getString(R.string.msg_active_image_closed)),
+            )
+        }
+    }
+
+    fun renameBackup(backup: StoredBackup, name: String) {
+        if (_uiState.value.operation.isBusy) {
+            setNotice(app.getString(R.string.msg_operation_in_progress), isError = true)
+            return
+        }
+        val token = beginOperation(
+            OperationPhase.UPDATING_BACKUP,
+            app.getString(R.string.msg_backup_updating),
+        ) ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fresh = backupStore.listSavedBackups()
+                        .firstOrNull { it.imageFile.name == backup.imageFile.name }
+                        ?: throw RadioException("The selected backup no longer exists.")
+                    backupStore.renameSavedBackup(fresh, name)
+                    backupStore.listSavedBackups()
+                }
+            }
+            result.onSuccess { backups ->
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        savedBackups = backups,
+                        notice = StatusNotice(app.getString(R.string.msg_backup_renamed)),
+                    )
+                }
+            }.onFailure { error ->
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
+                            R.string.msg_backup_rename_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun setBackupProtected(backup: StoredBackup, protected: Boolean) {
+        if (_uiState.value.operation.isBusy) {
+            setNotice(app.getString(R.string.msg_operation_in_progress), isError = true)
+            return
+        }
+        val token = beginOperation(
+            OperationPhase.UPDATING_BACKUP,
+            app.getString(R.string.msg_backup_updating),
+        ) ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fresh = backupStore.listSavedBackups()
+                        .firstOrNull { it.imageFile.name == backup.imageFile.name }
+                        ?: throw RadioException("The selected backup no longer exists.")
+                    backupStore.setBackupProtected(fresh, protected)
+                    backupStore.listSavedBackups()
+                }
+            }
+            result.onSuccess { backups ->
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        savedBackups = backups,
+                        notice = StatusNotice(
+                            app.getString(
+                                if (protected) R.string.msg_backup_protected_set
+                                else R.string.msg_backup_unprotected_set,
+                            ),
+                        ),
+                    )
+                }
+            }.onFailure { error ->
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
+                            R.string.msg_backup_protection_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportBackup(backup: StoredBackup, uri: Uri) {
+        if (_uiState.value.operation.isBusy) {
+            setNotice(app.getString(R.string.msg_operation_in_progress), isError = true)
+            return
+        }
+        val token = beginOperation(
+            OperationPhase.EXPORTING_BACKUP,
+            app.getString(R.string.msg_backup_exporting),
+        ) ?: return
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fresh = backupStore.listSavedBackups()
+                        .firstOrNull { it.imageFile.name == backup.imageFile.name }
+                        ?: throw RadioException("The selected backup no longer exists.")
+                    val output = app.contentResolver.openOutputStream(uri, "w")
+                        ?: throw IOException("Could not open the selected export file.")
+                    output.use { stream -> backupStore.exportBackupArchive(fresh, stream) }
+                    fresh.metadataFile.name
+                }
+            }
+            result.onSuccess {
+                _uiState.update { state ->
+                    if (state.operation.token != token) state else state.copy(
+                        operation = OperationState(),
+                        notice = StatusNotice(app.getString(R.string.msg_backup_exported)),
+                    )
+                }
+            }.onFailure { error ->
+                updateOperation(token) {
+                    OperationTransitions.failed(
+                        it,
+                        token,
+                        app.getString(
+                            R.string.msg_backup_export_failed,
+                            error.message ?: error.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun recoverySourceFileName(state: DiagnosticUiState): String? {
+        if (!state.recoveryRequired) return null
+        val requirement = state.recovery ?: recoveryCoordinator.loadRequirement()
+        return requirement?.source?.imageFileName
+            ?: runCatching { writeIntentStore.load()["image"] }.getOrNull()
+    }
+
     fun deleteBackups(backups: List<StoredBackup>) {
         if (backups.isEmpty()) return
         if (_uiState.value.operation.isBusy) {
@@ -1976,27 +2158,25 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val state = _uiState.value
-        val recoverySource = if (state.recoveryRequired) {
-            val requirement = state.recovery ?: recoveryCoordinator.loadRequirement()
-            val source = requirement?.source?.imageFileName
-                ?: runCatching { writeIntentStore.load()["image"] }.getOrNull()
-            if (source == null) {
-                setNotice(app.getString(R.string.msg_backup_protected), isError = true)
-                return
-            }
-            source
-        } else {
-            null
+        val requestedNames = backups.map { it.imageFile.name }
+        val activeSourceFileName = state.lastBackup?.imageFileName
+        val hasDraft = state.configDirty || state.localImage.hasDraft
+        val recoveryRequired = state.recoveryRequired || state.operation.isRecoveryRequired
+        val recoverySource = recoverySourceFileName(state)
+        if (recoveryRequired && recoverySource == null) {
+            setNotice(app.getString(R.string.msg_backup_protected), isError = true)
+            return
         }
+        val unresolvedJournal = state.draftRecoveryIssue != null ||
+            draftJournalCoordinator.hasUnresolvedIssue()
         val blocked = backups.any { backup ->
-            !OperationalRules.canDeleteBackup(
-                imageFileName = backup.imageFile.name,
-                activeSourceFileName = state.lastBackup?.imageFileName,
-                hasDraft = state.configDirty || state.localImage.hasDraft,
-                recoveryRequired = state.recoveryRequired,
+            !BackupManagementRules.canDelete(
+                backup = backup,
+                activeSourceFileName = activeSourceFileName,
+                hasDraft = hasDraft,
+                recoveryRequired = recoveryRequired,
                 recoverySourceFileName = recoverySource,
-                unresolvedDraftJournal = state.draftRecoveryIssue != null ||
-                    draftJournalCoordinator.hasUnresolvedIssue(),
+                unresolvedDraftJournal = unresolvedJournal,
             )
         }
         if (blocked) {
@@ -2007,34 +2187,112 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             OperationPhase.DELETING_BACKUPS,
             app.getString(R.string.msg_backups_removing),
         ) ?: return
+        val blockedMessage = app.getString(R.string.msg_backup_protected)
+        val missingMessage = app.getString(R.string.msg_backup_missing_recheck)
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    backups.forEach { backup -> backupStore.deleteSavedBackup(backup) }
-                    backups.size to backupStore.listSavedBackups()
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    val latest = backupStore.listSavedBackups()
+                    val fresh = mutableListOf<StoredBackup>()
+                    for (name in requestedNames) {
+                        val entry = latest.firstOrNull { it.imageFile.name == name }
+                        if (entry == null) {
+                            return@withContext BackupDeleteOutcome.Blocked(missingMessage)
+                        }
+                        if (!BackupManagementRules.canDelete(
+                                backup = entry,
+                                activeSourceFileName = activeSourceFileName,
+                                hasDraft = hasDraft,
+                                recoveryRequired = recoveryRequired,
+                                recoverySourceFileName = recoverySource,
+                                unresolvedDraftJournal = unresolvedJournal,
+                            )
+                        ) {
+                            return@withContext BackupDeleteOutcome.Blocked(blockedMessage)
+                        }
+                        fresh += entry
+                    }
+                    var removed = 0
+                    try {
+                        fresh.forEach { backup ->
+                            backupStore.deleteSavedBackup(backup)
+                            removed++
+                        }
+                        BackupDeleteOutcome.Success(
+                            removed = removed,
+                            remaining = backupStore.listSavedBackups(),
+                        )
+                    } catch (error: Exception) {
+                        BackupDeleteOutcome.Partial(
+                            removed = removed,
+                            requested = fresh.size,
+                            remaining = runCatching { backupStore.listSavedBackups() }.getOrDefault(emptyList()),
+                            error = error,
+                        )
+                    }
+                } catch (error: Exception) {
+                    BackupDeleteOutcome.Failed(
+                        remaining = runCatching { backupStore.listSavedBackups() }.getOrDefault(emptyList()),
+                        error = error,
+                    )
                 }
             }
-            result.onSuccess { (removed, remaining) ->
-                _uiState.update { state ->
-                    if (state.operation.token != token) state else state.copy(
+            when (outcome) {
+                is BackupDeleteOutcome.Success -> _uiState.update { current ->
+                    if (current.operation.token != token) current else current.copy(
                         operation = OperationState(),
-                        savedBackups = remaining,
-                        notice = StatusNotice(app.getString(R.string.msg_backups_removed, removed)),
+                        savedBackups = outcome.remaining,
+                        notice = StatusNotice(app.getString(R.string.msg_backups_removed, outcome.removed)),
                     )
                 }
-            }.onFailure { error ->
-                updateOperation(token) {
-                    OperationTransitions.failed(
-                        it,
-                        token,
-                        app.getString(
-                            R.string.msg_backups_remove_failed,
-                            error.message ?: error.javaClass.simpleName,
-                        ),
-                    )
+                is BackupDeleteOutcome.Blocked -> {
+                    updateOperation(token) {
+                        OperationTransitions.failed(it, token, outcome.message)
+                    }
+                    _uiState.update { it.copy(savedBackups = backupStore.listSavedBackups()) }
+                }
+                is BackupDeleteOutcome.Partial -> {
+                    updateOperation(token) {
+                        OperationTransitions.failed(
+                            it,
+                            token,
+                            app.getString(
+                                R.string.msg_backups_remove_partial,
+                                outcome.removed,
+                                outcome.requested,
+                                outcome.error.message ?: outcome.error.javaClass.simpleName,
+                            ),
+                        )
+                    }
+                    _uiState.update { it.copy(savedBackups = outcome.remaining) }
+                }
+                is BackupDeleteOutcome.Failed -> {
+                    updateOperation(token) {
+                        OperationTransitions.failed(
+                            it,
+                            token,
+                            app.getString(
+                                R.string.msg_backups_remove_failed,
+                                outcome.error.message ?: outcome.error.javaClass.simpleName,
+                            ),
+                        )
+                    }
+                    _uiState.update { it.copy(savedBackups = outcome.remaining) }
                 }
             }
         }
+    }
+
+    private sealed interface BackupDeleteOutcome {
+        data class Success(val removed: Int, val remaining: List<StoredBackup>) : BackupDeleteOutcome
+        data class Blocked(val message: String) : BackupDeleteOutcome
+        data class Partial(
+            val removed: Int,
+            val requested: Int,
+            val remaining: List<StoredBackup>,
+            val error: Throwable,
+        ) : BackupDeleteOutcome
+        data class Failed(val remaining: List<StoredBackup>, val error: Throwable) : BackupDeleteOutcome
     }
 
     private data class OperationProgressUpdate(

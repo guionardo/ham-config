@@ -96,7 +96,11 @@ fun DiagnosticScreen(
     onDiscardConfiguration: () -> Unit,
     onLoadBackup: (StoredBackup) -> Unit,
     onRefreshBackups: () -> Unit,
-    onRemoveBackups: (List<StoredBackup>) -> Unit,
+    onRequestCloseActiveImage: () -> Unit,
+    onRenameBackup: (StoredBackup, String) -> Unit,
+    onSetBackupProtected: (StoredBackup, Boolean) -> Unit,
+    onExportBackup: (StoredBackup) -> Unit,
+    onDeleteBackups: (List<StoredBackup>) -> Unit,
     onOpenChannelEditor: (RadioChannel, Int?) -> Unit,
     onUpdateChannelEditorForm: (ChannelEditorForm) -> Unit,
     onCloseChannelEditor: () -> Unit,
@@ -124,10 +128,8 @@ fun DiagnosticScreen(
     val radioScrollState = rememberScrollState()
     val editorListState = rememberLazyGridState()
     val settingsScrollState = rememberScrollState()
-    val backupsScrollState = rememberScrollState()
     val diagnosticsScrollState = rememberScrollState()
     val aboutScrollState = rememberScrollState()
-    var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
     var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
     var showSimplexAssistant by rememberSaveable { mutableStateOf(initialSimplexAssistantOpen) }
     var channelSaveResult by remember { mutableStateOf<ChannelSaveResult?>(null) }
@@ -314,8 +316,11 @@ fun DiagnosticScreen(
                     selectedTab = AppTab.RADIO
                 },
                 onRefreshBackups = onRefreshBackups,
-                onManageBackups = { showRemoveBackups = true },
-                scrollState = backupsScrollState,
+                onRequestCloseActiveImage = onRequestCloseActiveImage,
+                onRenameBackup = onRenameBackup,
+                onSetBackupProtected = onSetBackupProtected,
+                onExportBackup = onExportBackup,
+                onDeleteBackups = onDeleteBackups,
                 modifier = modifier,
             )
             AppTab.DIAGNOSTICS -> DiagnosticsTabContent(
@@ -393,21 +398,6 @@ fun DiagnosticScreen(
                         showSimplexAssistant = false
                     }
                     applied
-                },
-            )
-        }
-    }
-
-    if (showRemoveBackups) {
-        if (state.savedBackups.isEmpty()) {
-            showRemoveBackups = false
-        } else {
-            RemoveBackupsDialog(
-                backups = state.savedBackups,
-                onDismiss = { showRemoveBackups = false },
-                onRemoveSelected = { selected ->
-                    onRemoveBackups(selected)
-                    showRemoveBackups = false
                 },
             )
         }
@@ -1309,32 +1299,6 @@ private fun SettingsTabContent(
             onExportCsv = onExportCsv,
             onApply = onApplyConfiguration,
             onDiscard = onDiscardConfiguration,
-        )
-    }
-}
-
-@Composable
-private fun BackupsTabContent(
-    state: DiagnosticUiState,
-    onLoadBackup: (StoredBackup) -> Unit,
-    onRefreshBackups: () -> Unit,
-    onManageBackups: () -> Unit,
-    scrollState: ScrollState,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        SavedBackupsCard(
-            backups = state.savedBackups,
-            busy = state.busy,
-            onLoad = onLoadBackup,
-            onRefresh = onRefreshBackups,
-            onManageBackups = onManageBackups,
         )
     }
 }

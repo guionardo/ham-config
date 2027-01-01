@@ -2,8 +2,10 @@ package org.hamconfig.diagnostics
 
 import org.hamconfig.config.ChannelEditorForm
 import org.hamconfig.config.RadioChannel
+import org.hamconfig.radio.BackupOrigin
 import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioModel
+import org.hamconfig.radio.StoredBackup
 import org.hamconfig.usb.UsbDeviceSummary
 
 enum class CableReadiness {
@@ -25,6 +27,8 @@ enum class OperationPhase(val isBusy: Boolean = false) {
     OPENING_BACKUP(isBusy = true),
     IMPORTING_CSV(isBusy = true),
     EXPORTING_CSV(isBusy = true),
+    EXPORTING_BACKUP(isBusy = true),
+    UPDATING_BACKUP(isBusy = true),
     DELETING_BACKUPS(isBusy = true),
     PREPARING_WRITE(isBusy = true),
     WRITING(isBusy = true),
@@ -248,7 +252,9 @@ object OperationalRules {
         recoveryRequired: Boolean,
         recoverySourceFileName: String?,
         unresolvedDraftJournal: Boolean = false,
+        protected: Boolean = false,
     ): Boolean {
+        if (protected) return false
         if (unresolvedDraftJournal) return false
         if (imageFileName == activeSourceFileName) return false
         if (recoveryRequired && imageFileName == recoverySourceFileName) return false
@@ -275,6 +281,60 @@ object OperationalRules {
         if (selected.portCount <= 0) return CableReadiness.NO_PORT
         return CableReadiness.READY
     }
+}
+
+object BackupManagementRules {
+    fun isActive(backup: StoredBackup, activeSourceFileName: String?): Boolean =
+        backup.imageFile.name == activeSourceFileName
+
+    fun isOriginalProvenance(backup: StoredBackup): Boolean =
+        backup.origin == BackupOrigin.RADIO_READ
+
+    fun canDelete(
+        backup: StoredBackup,
+        activeSourceFileName: String?,
+        hasDraft: Boolean,
+        recoveryRequired: Boolean,
+        recoverySourceFileName: String?,
+        unresolvedDraftJournal: Boolean = false,
+    ): Boolean = OperationalRules.canDeleteBackup(
+        imageFileName = backup.imageFile.name,
+        activeSourceFileName = activeSourceFileName,
+        hasDraft = hasDraft,
+        recoveryRequired = recoveryRequired,
+        recoverySourceFileName = recoverySourceFileName,
+        unresolvedDraftJournal = unresolvedDraftJournal,
+        protected = backup.protected,
+    )
+
+    fun selectableForDeletion(
+        backups: List<StoredBackup>,
+        activeSourceFileName: String?,
+        hasDraft: Boolean,
+        recoveryRequired: Boolean,
+        recoverySourceFileName: String?,
+        unresolvedDraftJournal: Boolean = false,
+    ): List<StoredBackup> = backups.filter {
+        canDelete(
+            backup = it,
+            activeSourceFileName = activeSourceFileName,
+            hasDraft = hasDraft,
+            recoveryRequired = recoveryRequired,
+            recoverySourceFileName = recoverySourceFileName,
+            unresolvedDraftJournal = unresolvedDraftJournal,
+        )
+    }
+
+    fun unprotectRequiresConfirmation(backup: StoredBackup): Boolean = backup.protected
+
+    fun requiresOriginalWarning(selected: List<StoredBackup>): Boolean =
+        selected.any(::isOriginalProvenance)
+
+    fun groupByModel(backups: List<StoredBackup>): List<Pair<RadioModel, List<StoredBackup>>> =
+        backups.groupBy { it.model }
+            .entries
+            .sortedBy { it.key.displayName }
+            .map { it.key to it.value }
 }
 
 object OperationTransitions {
