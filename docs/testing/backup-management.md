@@ -61,11 +61,13 @@ exportable/renamable/protectable.
 Production `saveAutomaticRead(image)` receives no independently established
 unit identity and therefore always creates a new backup (fail closed). The
 internal synthetic mechanism accepts an explicitly established unit identity
-and only considers the latest successfully persisted `RADIO_READ` record with
-that identity and compatibility fingerprint. On an exact full-image SHA-256
-match it updates only `last_read_at`/`read_count` atomically and returns the
-existing intact image; creation time, name, provenance, protection and sequence
-are preserved. Changed binary content, including unparsed bytes, creates a new
+and selects the latest successfully persisted automatic `RADIO_READ` record for
+that unit first, then verifies its compatibility fingerprint, format, image
+integrity and full-image SHA-256. If that latest record is incompatible,
+unknown or corrupt it creates a new chronological backup instead of searching
+backwards to an older compatible entry. On an exact full-image match it updates
+only `last_read_at`/`read_count` atomically and returns the existing intact
+image; creation time, name, provenance, protection and sequence are preserved. Changed binary content, including unparsed bytes, creates a new
 chronological backup; reverting to an older image after an intervening change
 creates a new backup entry. Local edits are never a comparison baseline.
 Persisted sequence is authoritative, including when wall-clock time rolls back;
@@ -106,7 +108,8 @@ flow uses `saveAutomaticRead`, and local configuration saves use
 - `RadioBackupManagementTest`: legacy migration/defaults, rename/protection
   metadata-only integrity, production fail-closed distinct histories for
   identical protocol tuple/bytes, explicit synthetic established-unit reuse
-  plus separate last-read metadata, changed/reverted chronological versions,
+  plus separate last-read metadata, fresh backup after an intervening
+  incompatible/unknown reading for the same unit, changed/reverted chronological versions,
   clock rollback ordering by persisted sequence, ambiguous/legacy automatic
   sequences failing closed, orphan sidecar name reservation, cross-unit
   separation/unknown identity/local-edit exclusion/RT-85 format, corrupt/
@@ -124,15 +127,15 @@ flow uses `saveAutomaticRead`, and local configuration saves use
 ## Verification
 
 Implementation revision verified by `./scripts/verify.sh`:
-`2a755e7df9b7b71a3f3be0986e83a801776d58fa`.
+`bc9a179ec0269631b1308bdebefdd7bc5a29fd3f`.
 
 ```sh
 ./gradlew testDebugUnitTest
 ./scripts/verify.sh
 ```
 
-Results at that revision: debug **301 tests, 0 failures, 0 errors, 0 skipped**;
-release **301 tests, 0 failures, 0 errors, 0 skipped**; debug and release APKs
+Results at that revision: debug **302 tests, 0 failures, 0 errors, 0 skipped**;
+release **302 tests, 0 failures, 0 errors, 0 skipped**; debug and release APKs
 built; release lint passed. Host capture helper tests: **9 tests passed**
 (`python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'`).
 
@@ -140,9 +143,10 @@ built; release lint passed. Host capture helper tests: **9 tests passed**
 
 Screenshots in [screenshots README](../screenshots/backup-management/README.md)
 were captured from the debug APK built/installed at `5f529ea` using the
-debug-only synthetic simulation activity. The later review-fix commit
-`2a755e7` changed only backup-store identity/sequence/sidecar-allocation logic,
-a ViewModel comment and tests; rendered UI states are unchanged. Synthetic backup states cover
+debug-only synthetic simulation activity. The later review-fix commits
+`2a755e7` and `bc9a179` changed only backup-store identity/sequence/sidecar-
+allocation/latest-record logic, a ViewModel comment and tests; rendered UI
+states are unchanged. Synthetic backup states cover
 grouping/markers/actions, selection mode with eligible-only selection,
 unprotect confirmation, rename dialog and multi-delete confirmation with
 original warning. No real backup deletion, export or radio operation was

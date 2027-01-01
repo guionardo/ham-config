@@ -5,7 +5,7 @@
 - Issue: #25 (Phase 6.5, refs #20).
 - Branch: `feat/25-backup-management`.
 - Application UI revision captured: `5f529ea8b85499e7ae5926c3b4da8918388ec5bc`.
-  Final review-fix implementation revision verified: `2a755e7df9b7b71a3f3be0986e83a801776d58fa`
+  Final review-fix implementation revision verified: `bc9a179ec0269631b1308bdebefdd7bc5a29fd3f`
   (store/ViewModel-comment/tests only; rendered UI states unchanged).
 - Build used for captures: debug APK `app/build/outputs/apk/debug/app-debug.apk`
   built and installed from that revision tree.
@@ -19,8 +19,8 @@
 
 ## Verification
 
-- `./scripts/verify.sh` at final implementation `2a755e7`: **301 debug JVM
-  tests** and **301 release JVM tests**, 0 failures, 0 errors, 0 skipped;
+- `./scripts/verify.sh` at final implementation `bc9a179`: **302 debug JVM
+  tests** and **302 release JVM tests**, 0 failures, 0 errors, 0 skipped;
   debug/release APKs built and release lint passed.
 - `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'`:
   **9 tests passed**.
