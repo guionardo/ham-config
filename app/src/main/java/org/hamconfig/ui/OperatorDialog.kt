@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +49,46 @@ import org.hamconfig.operator.OperatorViewModel
 import org.hamconfig.operator.Presence
 import org.hamconfig.operator.Standing
 import org.hamconfig.operator.Territory
+import org.hamconfig.operator.toSimplexContext
 
 @Composable
 internal fun operatorViewModel(): OperatorViewModel {
     val application = LocalContext.current.applicationContext
     return viewModel { OperatorViewModel(FileOperatorStore(application.noBackupFilesDir)) { LocalDate.now() } }
+}
+
+/**
+ * Bridges the local operator profile into the UI-safe [SimplexOperatorAccess]
+ * holder. Production loads the shared local store; explicit test/debug
+ * environments pass a fixed synthetic context so the device profile is never
+ * read or overwritten.
+ */
+@Composable
+internal fun rememberSimplexOperatorAccess(
+    fixedContext: org.hamconfig.simplex.OperatorContextSnapshot?,
+    fixedTestContext: Boolean,
+    setupEnabled: Boolean,
+): SimplexOperatorAccess {
+    if (fixedContext != null) {
+        return SimplexOperatorAccess(
+            context = fixedContext,
+            loaded = true,
+            setupOpen = false,
+            setupEnabled = false,
+            fixedTestContext = fixedTestContext,
+            openSetup = {},
+        )
+    }
+    val operator = operatorViewModel()
+    LaunchedEffect(operator) { operator.refreshProfile() }
+    return SimplexOperatorAccess(
+        context = operator.profile?.toSimplexContext(),
+        loaded = operator.profileLoaded,
+        setupOpen = operator.form != null,
+        setupEnabled = setupEnabled,
+        fixedTestContext = false,
+        openSetup = { operator.open() },
+    )
 }
 
 @Composable

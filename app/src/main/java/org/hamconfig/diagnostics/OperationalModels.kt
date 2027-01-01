@@ -63,6 +63,25 @@ data class DraftDecisionPrompt(
     val description: String,
 )
 
+/** Detailed local commit result for UI surfaces that must not claim a durable save. */
+enum class ChannelSaveResult {
+    /** Local configuration updated and draft journal persisted. */
+    PERSISTED,
+    /** Local configuration updated in memory but draft journal persistence failed. */
+    UNSAVED,
+    /** Validation or journal barrier rejected the edit before mutation. */
+    REJECTED,
+    /** Operation was blocked by busy, missing configuration or journal recovery. */
+    BLOCKED,
+}
+
+internal fun draftEditOutcomeToChannelSaveResult(outcome: DraftEditOutcome): ChannelSaveResult =
+    when (outcome) {
+        DraftEditOutcome.Persisted -> ChannelSaveResult.PERSISTED
+        is DraftEditOutcome.Unsaved -> ChannelSaveResult.UNSAVED
+        is DraftEditOutcome.Rejected -> ChannelSaveResult.REJECTED
+    }
+
 data class ChannelEditorSession(
     val originalLocation: Int?,
     val initialChannel: RadioChannel,
