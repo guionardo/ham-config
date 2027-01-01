@@ -1,10 +1,11 @@
 # Guided simplex assistant in the contextual channel editor (#38)
 
 The application revision tested on 2027-01-01 was
-`9c055e78ad1b9e6f062e2fc73c0bb8af5d582da2` on
-`feat/38-simplex-assistant`. The tested APK and unit tests matched this
-commit. The working tree contained only the new untracked screenshot evidence
-in this directory.
+`4ca106972213c35f654e16af69dae32ebb3e4717` on
+`feat/38-simplex-assistant`, which includes the merged `origin/main` changes
+from #25 (`a67bba5`). The debug APK and unit tests matched this commit. The
+working tree contained only refreshed screenshot evidence from the capture
+pass; the evidence was committed after visual review.
 
 ## Environment and verification
 
@@ -15,7 +16,7 @@ in this directory.
   Wide captures used 1920 × 1080 native pixels at the 240 dpi debug override
   (1280 × 720 dp landscape). The system locale was `en-US` or `pt-BR`; the
   simulator's `dark` flag selected the dark palette.
-- `./scripts/verify.sh` passed with 298 JVM tests in each of debug and release,
+- `./scripts/verify.sh` passed with 318 JVM tests in each of debug and release,
   zero failures, zero errors and zero skips. Both APKs built and release lint
   passed. `python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'`
   passed (9 tests).
@@ -74,7 +75,8 @@ the matrix.
   the IME is open on API 26 after setting the dialog soft-input mode to resize.
 - A runtime crash on API 26 (`java.math.BigInteger.longValueExact()` in
   `SimplexEngine.gridPoint`) was found during device qualification and fixed in
-  the tested commit; search and candidate review then completed on API 26.
+  `9c055e7`; search and candidate review then completed on API 26 in the
+  tested merged revision.
 
 ## Limits and restoration
 
