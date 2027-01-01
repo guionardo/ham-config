@@ -1,6 +1,8 @@
 package org.hamconfig.debug
 
 import android.Manifest
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,10 +10,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import org.hamconfig.R
 import org.hamconfig.config.ChannelEditorForm
 import org.hamconfig.config.ChannelListRules
@@ -46,6 +51,7 @@ import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.StoredBackup
 import java.io.File
 import java.time.Instant
+import java.util.Locale
 import org.hamconfig.ui.DiagnosticScreen
 import org.hamconfig.ui.theme.HamConfigTheme
 import org.hamconfig.usb.UsbDeviceSummary
@@ -75,6 +81,21 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                 state = state.copy(locationPermissionGranted = result.values.any { it })
             }
             val dark = intent.getBooleanExtra("dark", false) || isSystemInDarkTheme()
+            val localeTag = intent.getStringExtra("locale")
+            val currentContext = LocalContext.current
+            val localizedContext = remember(localeTag, currentContext) {
+                if (localeTag.isNullOrBlank()) {
+                    currentContext
+                } else {
+                    val configuration = Configuration(applicationContext.resources.configuration)
+                    configuration.setLocale(Locale.forLanguageTag(localeTag))
+                    applicationContext.createConfigurationContext(configuration)
+                }
+            }
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration,
+            ) {
             HamConfigTheme(darkTheme = dark) {
                 DiagnosticScreen(
                     state = state,
@@ -141,6 +162,7 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                         else -> "radio"
                     },
                 )
+            }
             }
         }
     }
