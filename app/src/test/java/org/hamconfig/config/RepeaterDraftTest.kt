@@ -46,6 +46,9 @@ class RepeaterDraftTest {
         for (rx in listOf("146.940001", "500", "999999999999999999", "bad")) {
             assertFalse(draft.withFrequency(rx, Locale.US).analyze(rt, Locale.US).isValid)
         }
+        val outOfBand = draft.withFrequency("1146.940", Locale.US).analyze(rt, Locale.US)
+        assertFalse(outOfBand.isValid)
+        assertTrue(outOfBand.issuesFor(ChannelEditorField.RX_FREQUENCY).isNotEmpty())
         assertFalse(draft.copy(frequency = "136.1").analyze(rt, Locale.US).isValid)
         assertFalse(draft.copy(offset = "0").analyze(rt, Locale.US).isValid)
         assertFalse(draft.copy(offset = "0.000001").analyze(rt, Locale.US).isValid)
