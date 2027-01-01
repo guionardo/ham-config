@@ -15,17 +15,20 @@ The existing identification path was evaluated before implementing reuse:
   `UV88` model tag and terminator) and a 4-byte firmware tag. The existing
   driver rejects other UV88 family tags.
 - Neither protocol exposes a documented unique hardware serial in the current
-  implementation, and no new identification operation was added. Reuse is
-  therefore deliberately limited to an exact fingerprint of the existing
-  verified identity fields: model, `identHex`, `firmwareLabel`, `firmwareHex`,
-  `baseType`, original-firmware flag and expected image size. An incomplete or
-  inconsistent identity (blank/malformed fields, wrong image size, missing
-  metadata) is treated as unknown and never triggers reuse.
-- Limitation: two different physical radios of the same family that report the
-  same existing firmware/ident fingerprint cannot be distinguished by this
-  protocol identity model. The app falls back to creating a backup rather than
-  assuming identity from the model alone, and does not introduce a new
-  protocol op to probe serial numbers.
+  implementation, and no new identification operation was added. The existing
+  fields form only a **compatibility fingerprint** (model, `identHex`,
+  `firmwareLabel`, `firmwareHex`, `baseType`, original-firmware flag and
+  expected image size); it is not proof of per-unit physical identity. Two
+  UV-5RA/UV-S9 units or two same-model units can report the same fingerprint
+  and even contain identical bytes, so production automatic reads fail closed
+  and always persist a separate backup. They never merge histories or mutate
+  another unit's metadata based on the fingerprint.
+- The conservative reuse mechanism remains testable only for an explicitly
+  established unit identity (`EstablishedUnitIdentity`, internal synthetic
+  test-only factory). No production driver currently establishes one; enabling
+  per-unit reuse awaits the separate identity design (#58), which is out of
+  scope here. Reuse additionally requires exact compatibility fingerprint and
+  full-image SHA-256 match. No serial number was invented.
 
 ## Metadata migration and storage safety
 
@@ -40,8 +43,13 @@ backward-compatible optional fields:
 - `origin` (`RADIO_READ`, `CONFIGURATION_EDIT` or `LEGACY_UNKNOWN`; legacy
   defaults to `LEGACY_UNKNOWN`)
 - `last_read_at`, `read_count` (separate read-event metadata)
-- `sequence` (monotonic chronological order for deterministic latest lookup)
+- `sequence` (monotonic persisted chronological order; authoritative for
+  modern automatic-read ordering and baseline selection even if wall-clock time
+  rolls back)
 - `metadata_version=2`
+- `established_identity` (opaque synthetic-test-only established-unit token;
+  blank in production reads and never derived from the compatibility
+  fingerprint)
 
 The image file remains the authoritative content and its SHA-256 checksum is
 always verified before load/export/metadata rewrite. Rename and protect/
@@ -50,19 +58,25 @@ bytes/checksum and unknown legacy sidecar fields are preserved. Legacy
 metadata without new fields loads with conservative defaults and remains
 exportable/renamable/protectable.
 
-Automatic read reuse (`saveAutomaticRead`) only considers the latest
-successfully persisted `RADIO_READ` record for the same established identity
-and compatible image format. On an exact full-image SHA-256 match it updates
-only `last_read_at`/`read_count` atomically and returns the existing intact
-image; creation time, name, provenance, protection and sequence are preserved.
-Changed binary content, including unparsed bytes, creates a new chronological
-backup; reverting to an older image after an intervening change creates a new
-backup entry. Local edits are never a comparison baseline. A missing/corrupt
-latest backup, corrupted metadata, changed identity or unknown identity falls
-back to creating a new backup instead of reusing an older entry. Failed or
-incomplete reads and metadata persistence failures do not create a valid
-backup or update the last successful read timestamp; existing backups stay
-intact and the failure is reported. `save(image)` remains compatible for
+Production `saveAutomaticRead(image)` receives no independently established
+unit identity and therefore always creates a new backup (fail closed). The
+internal synthetic mechanism accepts an explicitly established unit identity
+and only considers the latest successfully persisted `RADIO_READ` record with
+that identity and compatibility fingerprint. On an exact full-image SHA-256
+match it updates only `last_read_at`/`read_count` atomically and returns the
+existing intact image; creation time, name, provenance, protection and sequence
+are preserved. Changed binary content, including unparsed bytes, creates a new
+chronological backup; reverting to an older image after an intervening change
+creates a new backup entry. Local edits are never a comparison baseline.
+Persisted sequence is authoritative, including when wall-clock time rolls back;
+legacy or ambiguous automatic-read sequences fail closed to a new backup.
+Missing/corrupt latest backup, corrupted metadata, unknown identity or
+incomplete image also fall back to a new backup instead of reusing an older
+entry. Failed or incomplete reads and metadata persistence failures do not
+create a valid backup or update the last successful read timestamp; existing
+backups stay intact and the failure is reported. New backup allocation reserves
+both image and sidecar names (plus temporary names) so an orphaned legacy
+sidecar is never overwritten. `save(image)` remains compatible for
 callers/tests and creates a new non-deduplicated read backup; production read
 flow uses `saveAutomaticRead`, and local configuration saves use
 `saveLocalEdit`.
@@ -90,12 +104,15 @@ flow uses `saveAutomaticRead`, and local configuration saves use
 ## Automated tests
 
 - `RadioBackupManagementTest`: legacy migration/defaults, rename/protection
-  metadata-only integrity, identical reuse plus separate last-read metadata,
-  changed/reverted chronological versions, identity separation/unknown
-  identity/local-edit exclusion/RT-85 format, corrupt/missing latest fallback,
-  metadata corruption, reuse/new-save persistence failures, incomplete image
-  rejection, explicit partial delete failure and ZIP export exact-bytes/
-  sanitized-metadata/output failure.
+  metadata-only integrity, production fail-closed distinct histories for
+  identical protocol tuple/bytes, explicit synthetic established-unit reuse
+  plus separate last-read metadata, changed/reverted chronological versions,
+  clock rollback ordering by persisted sequence, ambiguous/legacy automatic
+  sequences failing closed, orphan sidecar name reservation, cross-unit
+  separation/unknown identity/local-edit exclusion/RT-85 format, corrupt/
+  missing latest fallback, metadata corruption, reuse/new-save persistence
+  failures, incomplete image rejection, explicit partial delete failure and ZIP
+  export exact-bytes/sanitized-metadata/output failure.
 - `BackupManagementRulesTest`: protected/active/recovery/unresolved eligibility,
   selection eligible-only, unprotect confirmation and original warning,
   deterministic grouping.
@@ -107,15 +124,15 @@ flow uses `saveAutomaticRead`, and local configuration saves use
 ## Verification
 
 Implementation revision verified by `./scripts/verify.sh`:
-`5f529ea8b85499e7ae5926c3b4da8918388ec5bc`.
+`2a755e7df9b7b71a3f3be0986e83a801776d58fa`.
 
 ```sh
 ./gradlew testDebugUnitTest
 ./scripts/verify.sh
 ```
 
-Results at that revision: debug **297 tests, 0 failures, 0 errors, 0 skipped**;
-release **297 tests, 0 failures, 0 errors, 0 skipped**; debug and release APKs
+Results at that revision: debug **301 tests, 0 failures, 0 errors, 0 skipped**;
+release **301 tests, 0 failures, 0 errors, 0 skipped**; debug and release APKs
 built; release lint passed. Host capture helper tests: **9 tests passed**
 (`python3 -m unittest discover -s scripts/tests -p 'test_capture_ui.py'`).
 
@@ -123,7 +140,9 @@ built; release lint passed. Host capture helper tests: **9 tests passed**
 
 Screenshots in [screenshots README](../screenshots/backup-management/README.md)
 were captured from the debug APK built/installed at `5f529ea` using the
-debug-only synthetic simulation activity. Synthetic backup states cover
+debug-only synthetic simulation activity. The later review-fix commit
+`2a755e7` changed only backup-store identity/sequence/sidecar-allocation logic,
+a ViewModel comment and tests; rendered UI states are unchanged. Synthetic backup states cover
 grouping/markers/actions, selection mode with eligible-only selection,
 unprotect confirmation, rename dialog and multi-delete confirmation with
 original warning. No real backup deletion, export or radio operation was
