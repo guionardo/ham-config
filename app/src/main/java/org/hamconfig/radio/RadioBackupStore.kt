@@ -1,18 +1,29 @@
 package org.hamconfig.radio
 
 import java.io.File
-import org.hamconfig.transport.Hex
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Clock
+import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.hamconfig.transport.Hex
+
+enum class BackupOrigin {
+    RADIO_READ,
+    CONFIGURATION_EDIT,
+    LEGACY_UNKNOWN,
+}
 
 data class SavedBackup(
     val imageFile: File,
     val metadataFile: File,
     val sha256: String,
+    val reused: Boolean = false,
 )
 
 data class StoredBackup(
@@ -22,7 +33,20 @@ data class StoredBackup(
     val identity: RadioIdentity,
     val sha256: String,
     val size: Int,
-)
+    val name: String? = null,
+    val protected: Boolean = true,
+    val origin: BackupOrigin = BackupOrigin.LEGACY_UNKNOWN,
+    val savedAt: Instant? = null,
+    val lastReadAt: Instant? = null,
+    val readCount: Int = 0,
+    val sequence: Long = 0L,
+) {
+    fun identityKey(): BackupIdentityKey? = establishedIdentityKey(
+        model = model,
+        identity = identity,
+        size = size,
+    )
+}
 
 /**
  * Complete binding for a known-good persisted backup. Used to revalidate the
@@ -52,57 +76,208 @@ fun StoredBackup.toSourceBinding(): BackupSourceBinding = BackupSourceBinding(
 )
 
 /**
+ * Identity comparison key derived from the existing radio-reported identity
+ * fields. Neither supported protocol exposes a unique hardware serial, so this
+ * is deliberately an exact fingerprint of the verified model/firmware/ident
+ * report plus image format; incomplete or inconsistent identity falls back to
+ * no reuse. It is never reduced to the radio model alone.
+ */
+data class BackupIdentityKey(
+    val model: RadioModel,
+    val identHex: String,
+    val firmwareLabel: String,
+    val firmwareHex: String,
+    val baseType: String,
+    val isOriginalFirmware: Boolean?,
+    val size: Int,
+)
+
+fun expectedRadioImageSize(model: RadioModel): Int = when (model) {
+    RadioModel.BAOFENG_UV5R -> 0x1948
+    RadioModel.RETE_VIS_RT85 -> 0x22A0
+}
+
+private fun parseHexBytesOrNull(text: String): ByteArray? =
+    runCatching {
+        text.trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .map { token ->
+                require(token.length == 2) { "Invalid hex token $token" }
+                token.toInt(16).toByte()
+            }
+            .toByteArray()
+    }.getOrNull()
+
+private fun establishedIdentityKey(
+    model: RadioModel,
+    identity: RadioIdentity,
+    size: Int,
+): BackupIdentityKey? {
+    if (identity.model != model) return null
+    if (size != expectedRadioImageSize(model)) return null
+    if (identity.firmwareLabel.isBlank() || identity.baseType.isBlank()) return null
+    val identBytes = parseHexBytesOrNull(identity.identHex) ?: return null
+    val firmwareBytes = parseHexBytesOrNull(identity.firmwareHex) ?: return null
+    when (model) {
+        RadioModel.BAOFENG_UV5R -> {
+            if (identBytes.size != 8 || firmwareBytes.size != 14) return null
+            if ((identBytes[0].toInt() and 0xFF) != 0xAA) return null
+            if ((identBytes[7].toInt() and 0xFF) != 0xDD) return null
+        }
+        RadioModel.RETE_VIS_RT85 -> {
+            if (identBytes.size != 36 || firmwareBytes.size != 4) return null
+            val prefix = byteArrayOf(0xFE.toByte(), 0xFE.toByte(), 0xEF.toByte(), 0xEE.toByte(), 0xE1.toByte())
+            if (!identBytes.copyOfRange(0, 5).contentEquals(prefix)) return null
+            if ((identBytes.last().toInt() and 0xFF) != 0xFD) return null
+            if (identity.baseType != "UV88" || firmwareBytes.decodeToString() != "UV88") return null
+        }
+    }
+    return BackupIdentityKey(
+        model = model,
+        identHex = Hex.format(identBytes),
+        firmwareLabel = identity.firmwareLabel,
+        firmwareHex = Hex.format(firmwareBytes),
+        baseType = identity.baseType,
+        isOriginalFirmware = identity.isOriginalFirmware,
+        size = size,
+    )
+}
+
+/**
  * Saves complete radio images and a small plain-text metadata sidecar in a
- * local directory. Files are written to a temporary name, size-checked, then
- * atomically moved into place so an interrupted write cannot look complete.
+ * local directory. Metadata is backward compatible with legacy sidecars; the
+ * image bytes and checksum remain authoritative for integrity.
  */
 class RadioBackupStore(
     private val directory: File,
     private val clock: Clock = Clock.systemUTC(),
+    private val replaceFile: (File, File) -> Unit = { temporary, target ->
+        Files.move(
+            temporary.toPath(),
+            target.toPath(),
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    },
 ) {
-    fun save(image: RadioImage): SavedBackup {
+    /**
+     * Legacy-compatible save entry point. Creates a new automatic-read backup
+     * without deduplication; production radio reads use [saveAutomaticRead]
+     * and locally edited configurations use [saveLocalEdit].
+     */
+    fun save(image: RadioImage): SavedBackup =
+        saveInternal(image, BackupOrigin.RADIO_READ, protected = true)
+
+    fun saveLocalEdit(image: RadioImage): SavedBackup =
+        saveInternal(image, BackupOrigin.CONFIGURATION_EDIT, protected = false)
+
+    /**
+     * Records a successful complete radio read. Consecutive identical images
+     * from the same established identity and compatible format reuse the latest
+     * intact automatic-read backup and only update separate read-event metadata.
+     */
+    fun saveAutomaticRead(image: RadioImage): SavedBackup {
+        validateImageFormat(image)
+        val key = establishedIdentityKey(image.model, image.identity, image.size)
+        if (key != null) {
+            val records = allMetadataRecordsOrNull()
+            if (records != null) {
+                val latest = records
+                    .filter { it.origin == BackupOrigin.RADIO_READ && it.identityKey() == key }
+                    .maxWithOrNull(backupHistoryAscending())
+                val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull()
+                val latestInsideDirectory = latest != null &&
+                    canonicalDirectory != null &&
+                    runCatching {
+                        latest.imageFile.canonicalFile.parentFile == canonicalDirectory &&
+                            latest.metadataFile.canonicalFile.parentFile == canonicalDirectory
+                    }.getOrDefault(false)
+                if (latest != null && latestInsideDirectory) {
+                    val existing = runCatching { loadSavedBackup(latest) }.getOrNull()
+                    if (existing != null &&
+                        existing.model == image.model &&
+                        existing.size == image.size &&
+                        existing.sha256 == image.sha256 &&
+                        establishedIdentityKey(existing.model, existing.identity, existing.size) == key
+                    ) {
+                        val now = clock.instant()
+                        val updated = rewriteMetadata(latest) { values ->
+                            values["last_read_at"] = now.toString()
+                            values["read_count"] = ((values["read_count"]?.toIntOrNull() ?: 0) + 1).toString()
+                        }
+                        return SavedBackup(
+                            imageFile = updated.imageFile,
+                            metadataFile = updated.metadataFile,
+                            sha256 = updated.sha256,
+                            reused = true,
+                        )
+                    }
+                }
+            }
+        }
+        return saveInternal(image, BackupOrigin.RADIO_READ, protected = true)
+    }
+
+    private fun saveInternal(
+        image: RadioImage,
+        origin: BackupOrigin,
+        protected: Boolean,
+    ): SavedBackup {
+        validateImageFormat(image)
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("Could not create backup directory ${directory.absolutePath}")
         }
 
-        val timestamp = FILE_TIMESTAMP.format(clock.instant())
+        val now = clock.instant()
+        val timestamp = FILE_TIMESTAMP.format(now)
         val baseName = "${image.model.id}-$timestamp-${image.sha256.take(8)}"
         val imageFile = uniqueImageFile(baseName)
         val metadataFile = File(directory, "${imageFile.nameWithoutExtension}.txt")
-        val temporaryFile = File(directory, "${imageFile.name}.tmp")
-
+        val temporaryImage = File(directory, "${imageFile.name}.tmp")
+        val temporaryMetadata = File(directory, "${metadataFile.name}.tmp")
+        val sequence = nextSequence()
+        val metadataValues = linkedMapOf(
+            "model" to image.identity.model.displayName,
+            "model_id" to image.model.id,
+            "firmware" to image.identity.firmwareLabel,
+            "base_type" to image.identity.baseType,
+            "ident_hex" to image.identity.identHex,
+            "firmware_hex" to image.identity.firmwareHex,
+            "is_original_firmware" to (image.identity.isOriginalFirmware?.toString() ?: "null"),
+            "size" to image.size.toString(),
+            "sha256" to image.sha256,
+            "saved_at" to now.toString(),
+            "image_file" to imageFile.name,
+            "metadata_version" to "2",
+            "name" to "",
+            "protected" to protected.toString(),
+            "origin" to origin.name,
+            "last_read_at" to if (origin == BackupOrigin.RADIO_READ) now.toString() else "",
+            "read_count" to if (origin == BackupOrigin.RADIO_READ) "1" else "0",
+            "sequence" to sequence.toString(),
+        )
         try {
-            temporaryFile.writeBytes(image.bytes)
-            if (temporaryFile.length() != image.size.toLong()) {
+            temporaryImage.writeBytes(image.bytes)
+            if (temporaryImage.length() != image.size.toLong()) {
                 throw IOException("Backup write was incomplete for ${imageFile.name}")
             }
+            temporaryMetadata.writeText(renderMetadata(metadataValues))
             Files.move(
-                temporaryFile.toPath(),
+                temporaryImage.toPath(),
                 imageFile.toPath(),
                 StandardCopyOption.ATOMIC_MOVE,
             )
+            try {
+                replaceFile(temporaryMetadata, metadataFile)
+            } catch (metadataError: Exception) {
+                temporaryMetadata.delete()
+                imageFile.delete()
+                throw metadataError
+            }
         } catch (error: Exception) {
-            temporaryFile.delete()
+            temporaryImage.delete()
+            temporaryMetadata.delete()
             throw RadioException("Could not save backup: ${error.message ?: error.javaClass.simpleName}", error)
-        }
-
-        val metadata = buildString {
-            appendLine("model=${image.identity.model.displayName}")
-            appendLine("model_id=${image.model.id}")
-            appendLine("firmware=${image.identity.firmwareLabel}")
-            appendLine("base_type=${image.identity.baseType}")
-            appendLine("ident_hex=${image.identity.identHex}")
-            appendLine("firmware_hex=${image.identity.firmwareHex}")
-            appendLine("is_original_firmware=${image.identity.isOriginalFirmware?.toString() ?: "null"}")
-            appendLine("size=${image.size}")
-            appendLine("sha256=${image.sha256}")
-            appendLine("saved_at=${clock.instant()}")
-            appendLine("image_file=${imageFile.name}")
-        }
-        try {
-            metadataFile.writeText(metadata)
-        } catch (error: Exception) {
-            throw RadioException("Backup saved to ${imageFile.name} but metadata could not be written", error)
         }
 
         return SavedBackup(
@@ -112,6 +287,18 @@ class RadioBackupStore(
         )
     }
 
+    fun renameSavedBackup(backup: StoredBackup, name: String): StoredBackup {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_BACKUP_NAME_LENGTH ||
+            trimmed.any { it.isISOControl() }
+        ) {
+            throw RadioException("Backup name must be 1 to $MAX_BACKUP_NAME_LENGTH printable characters.")
+        }
+        return rewriteMetadata(backup) { values -> values["name"] = trimmed }
+    }
+
+    fun setBackupProtected(backup: StoredBackup, protected: Boolean): StoredBackup =
+        rewriteMetadata(backup) { values -> values["protected"] = protected.toString() }
 
     fun listSavedBackups(): List<StoredBackup> {
         if (!directory.exists()) return emptyList()
@@ -121,7 +308,20 @@ class RadioBackupStore(
         return files.mapNotNull { metadataFile ->
             runCatching { parseStoredBackup(metadataFile) }.getOrNull()
         }.filter { it.imageFile.isFile }
-            .sortedByDescending { it.imageFile.lastModified() }
+            .sortedWith(backupHistoryAscending().reversed())
+    }
+
+    private fun allMetadataRecordsOrNull(): List<StoredBackup>? {
+        if (!directory.exists()) return emptyList()
+        val files = directory.listFiles { file ->
+            file.isFile && file.name.endsWith(".txt")
+        }?.toList().orEmpty()
+        val records = mutableListOf<StoredBackup>()
+        files.forEach { metadataFile ->
+            val parsed = runCatching { parseStoredBackup(metadataFile) }.getOrNull() ?: return null
+            records += parsed
+        }
+        return records
     }
 
     fun verifySavedBackup(
@@ -210,13 +410,89 @@ class RadioBackupStore(
         return image
     }
 
-    private fun parseStoredBackup(metadataFile: File): StoredBackup {
-        val values = metadataFile.readLines()
-            .mapNotNull { line ->
-                val separator = line.indexOf('=')
-                if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 1)
+    /**
+     * Writes the exact saved image bytes and a path-free metadata sidecar as a
+     * ZIP archive to the SAF output stream selected by the user. A failure is
+     * surfaced explicitly; the local backup and image bytes are never modified.
+     */
+    fun exportBackupArchive(backup: StoredBackup, output: OutputStream) {
+        val verified = verifyBackupInDirectory(backup)
+        val image = loadSavedBackup(verified)
+        val exportedMetadata = exportedMetadataText(verified.metadataFile)
+        try {
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry(verified.imageFile.name))
+                zip.write(image.bytes)
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry(verified.metadataFile.name))
+                zip.write(exportedMetadata.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.finish()
+                output.flush()
             }
-            .toMap()
+        } catch (error: Exception) {
+            throw RadioException(
+                "Could not export backup: ${error.message ?: error.javaClass.simpleName}",
+                error,
+            )
+        }
+    }
+
+    private fun verifyBackupInDirectory(backup: StoredBackup): StoredBackup {
+        val canonicalDirectory = directory.canonicalFile
+        val imageFile = backup.imageFile.canonicalFile
+        val metadataFile = backup.metadataFile.canonicalFile
+        if (imageFile.parentFile != canonicalDirectory ||
+            metadataFile.parentFile != canonicalDirectory ||
+            !metadataFile.isFile
+        ) {
+            throw RadioException("Refusing to export a backup outside the backup directory.")
+        }
+        val fresh = runCatching { parseStoredBackup(metadataFile) }.getOrNull()
+            ?: throw RadioException("Backup metadata ${metadataFile.name} could not be verified.")
+        if (fresh.imageFile.canonicalFile != imageFile) {
+            throw RadioException("Backup metadata does not match the selected image.")
+        }
+        return fresh
+    }
+
+    private fun exportedMetadataText(metadataFile: File): String {
+        val values = parseMetadataValues(metadataFile)
+        val sensitive = setOf("directory", "directory_path", "path", "local_path")
+        return renderMetadata(values.filterKeys { it !in sensitive }.mapValues { (_, value) ->
+            value.replace(directory.absolutePath, "").replace(directory.canonicalPath, "")
+        })
+    }
+
+    private fun rewriteMetadata(
+        backup: StoredBackup,
+        transform: (MutableMap<String, String>) -> Unit,
+    ): StoredBackup {
+        val verified = verifyBackupInDirectory(backup)
+        loadSavedBackup(verified)
+        val values = parseMetadataValues(verified.metadataFile)
+        transform(values)
+        val temporary = File(directory, "${verified.metadataFile.name}.tmp")
+        try {
+            temporary.writeText(renderMetadata(values))
+            replaceFile(temporary, verified.metadataFile)
+        } catch (error: Exception) {
+            temporary.delete()
+            throw RadioException(
+                "Could not update backup metadata: ${error.message ?: error.javaClass.simpleName}",
+                error,
+            )
+        }
+        return runCatching { parseStoredBackup(verified.metadataFile) }.getOrElse { error ->
+            throw RadioException(
+                "Backup metadata was updated but could not be reloaded: ${error.message}",
+                error,
+            )
+        }
+    }
+
+    private fun parseStoredBackup(metadataFile: File): StoredBackup {
+        val values = parseMetadataValues(metadataFile)
         val modelId = values["model_id"] ?: throw IOException("Missing model_id")
         val model = RadioModel.entries.firstOrNull { it.id == modelId }
             ?: throw IOException("Unsupported model_id $modelId")
@@ -238,6 +514,13 @@ class RadioBackupStore(
                 else -> inferOriginalFlag(model, firmwareBytes)
             }
         }
+        val savedAt = parseInstantOrNull(values["saved_at"])
+            ?: runCatching { Instant.ofEpochMilli(imageFile.lastModified()) }.getOrNull()
+        val origin = values["origin"]?.let { raw ->
+            BackupOrigin.entries.firstOrNull { it.name == raw }
+        } ?: BackupOrigin.LEGACY_UNKNOWN
+        val lastReadAt = parseInstantOrNull(values["last_read_at"])
+            ?: if (origin == BackupOrigin.RADIO_READ || origin == BackupOrigin.LEGACY_UNKNOWN) savedAt else null
         val identity = RadioIdentity(
             model = model,
             identHex = identHex,
@@ -253,7 +536,52 @@ class RadioBackupStore(
             identity = identity,
             sha256 = sha256,
             size = size,
+            name = values["name"]?.trim()?.takeIf { it.isNotEmpty() },
+            protected = when (values["protected"]) {
+                "false" -> false
+                else -> true
+            },
+            origin = origin,
+            savedAt = savedAt,
+            lastReadAt = lastReadAt,
+            readCount = values["read_count"]?.toIntOrNull() ?: if (origin == BackupOrigin.RADIO_READ) 1 else 0,
+            sequence = values["sequence"]?.toLongOrNull() ?: 0L,
         )
+    }
+
+    private fun parseMetadataValues(metadataFile: File): MutableMap<String, String> {
+        val values = linkedMapOf<String, String>()
+        metadataFile.readLines().forEach { line ->
+            val separator = line.indexOf('=')
+            if (separator > 0) {
+                values[line.substring(0, separator)] = line.substring(separator + 1)
+            }
+        }
+        return values
+    }
+
+    private fun renderMetadata(values: Map<String, String>): String = buildString {
+        values.forEach { (key, value) -> appendLine("$key=$value") }
+    }
+
+    private fun nextSequence(): Long {
+        if (!directory.exists()) return 1L
+        val metadataFiles = directory.listFiles { file -> file.isFile && file.name.endsWith(".txt") }
+            ?.toList().orEmpty()
+        val max = metadataFiles.mapNotNull { file ->
+            runCatching { parseMetadataValues(file)["sequence"]?.toLongOrNull() }.getOrNull()
+        }.maxOrNull() ?: 0L
+        return max + 1L
+    }
+
+    private fun validateImageFormat(image: RadioImage) {
+        val expectedSize = expectedRadioImageSize(image.model)
+        if (image.size != expectedSize) {
+            throw RadioException(
+                "Incomplete or incompatible ${image.model.displayName} image: " +
+                    "${image.size} bytes; expected $expectedSize.",
+            )
+        }
     }
 
     private fun parseHexBytes(text: String): ByteArray {
@@ -304,7 +632,16 @@ class RadioBackupStore(
         return candidate
     }
 
+    private fun backupHistoryAscending(): Comparator<StoredBackup> =
+        compareBy<StoredBackup> { it.savedAt ?: Instant.EPOCH }
+            .thenBy { it.sequence }
+            .thenBy { it.imageFile.name }
+
+    private fun parseInstantOrNull(text: String?): Instant? =
+        text?.takeIf { it.isNotBlank() }?.let { runCatching { Instant.parse(it) }.getOrNull() }
+
     companion object {
+        const val MAX_BACKUP_NAME_LENGTH = 64
         private val FILE_TIMESTAMP: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC)
     }
