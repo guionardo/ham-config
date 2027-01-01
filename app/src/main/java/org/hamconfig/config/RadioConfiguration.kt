@@ -111,6 +111,12 @@ data class RadioConfiguration(
         get() = channels.associateBy { it.location }
 }
 
+fun RadioConfiguration.withSettingValue(id: String, value: Int): RadioConfiguration? {
+    val field = settings.singleOrNull { it.id == id } ?: return null
+    if (value == field.value || value !in field.minValue..field.maxValue) return null
+    return copy(settings = settings.map { if (it.id == id) it.copy(value = value) else it })
+}
+
 data class ConfigValidationIssue(
     val scope: String,
     val message: String,

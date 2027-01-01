@@ -1,12 +1,22 @@
 package org.hamconfig.debug
 
+import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import org.hamconfig.R
 import org.hamconfig.config.ChannelEditorForm
+import org.hamconfig.config.ChannelListRules
 import org.hamconfig.config.ChannelMode
+import org.hamconfig.config.ChannelSaveOutcome
 import org.hamconfig.config.Duplex
 import org.hamconfig.config.PowerLevel
 import org.hamconfig.config.RadioCapabilitiesCatalog
@@ -14,6 +24,7 @@ import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioConfiguration
 import org.hamconfig.config.RadioSettingField
 import org.hamconfig.config.ToneMode
+import org.hamconfig.config.withSettingValue
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.CableReadiness
 import org.hamconfig.diagnostics.ChannelEditorSession
@@ -43,9 +54,23 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val scenario = intent.getStringExtra(EXTRA_SCENARIO) ?: SCENARIO_DISCONNECTED
-        val state = simulatedState(scenario)
+        val interactive = scenario == SCENARIO_GUIDE || scenario == SCENARIO_RT85
         setContent {
-            HamConfigTheme {
+            var state by remember { mutableStateOf(simulatedState(scenario)) }
+            fun edit(configuration: RadioConfiguration) {
+                state = state.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = state.localImage.copy(hasDraft = true),
+                )
+            }
+            val permission = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestMultiplePermissions(),
+            ) { result ->
+                state = state.copy(locationPermissionGranted = result.values.any { it })
+            }
+            val dark = (interactive && intent.getBooleanExtra("dark", false)) || isSystemInDarkTheme()
+            HamConfigTheme(darkTheme = dark) {
                 DiagnosticScreen(
                     state = state,
                     onRefresh = {},
@@ -76,15 +101,34 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     onOpenChannelEditor = { _, _ -> },
                     onUpdateChannelEditorForm = {},
                     onCloseChannelEditor = {},
-                    onSaveChannel = { _, _ -> false },
+                    onSaveChannel = { original, channel ->
+                        val current = state.configuration
+                        if (!interactive || current == null) {
+                            false
+                        } else {
+                            when (val result = ChannelListRules.saveChannel(current, original, channel)) {
+                                is ChannelSaveOutcome.Rejected -> false
+                                is ChannelSaveOutcome.Saved -> {
+                                    edit(result.configuration)
+                                    true
+                                }
+                            }
+                        }
+                    },
                     onDuplicateChannel = { false },
                     onDeleteChannel = { false },
-                    onUpdateSetting = { _, _ -> },
-                    onRefreshGridLocator = {},
-                    initialTab = if (scenario.startsWith("channels") || scenario.startsWith("channel-editor")) {
-                        "channels"
-                    } else {
-                        "radio"
+                    onUpdateSetting = { id, value ->
+                        if (interactive) state.configuration?.withSettingValue(id, value)?.let(::edit)
+                    },
+                    onRefreshGridLocator = {
+                        if (interactive) permission.launch(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                        )
+                    },
+                    initialTab = when {
+                        scenario == SCENARIO_RT85 -> "settings"
+                        scenario.startsWith("channels") || scenario.startsWith("channel-editor") -> "channels"
+                        else -> "radio"
                     },
                 )
             }
@@ -216,6 +260,30 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     token = 1,
                 ),
             )
+            SCENARIO_GUIDE -> base.copy(
+                configuration = sampleChannelsConfiguration(),
+                configDirty = true,
+                localImage = base.localImage.copy(hasDraft = true),
+                gridLocator = intent.getStringExtra("locator"),
+            )
+            SCENARIO_RT85 -> {
+                val model = RadioModel.RETE_VIS_RT85
+                val configuration = RadioConfiguration(
+                    model = model,
+                    capabilities = RadioCapabilitiesCatalog.forModel(model),
+                    channels = emptyList(),
+                    settings = listOf(
+                        RadioSettingField("squelch", "Squelch", 3, 0, 9),
+                        RadioSettingField("beep", "Keypad beep", 1, 0, 1),
+                    ),
+                )
+                base.copy(
+                    selectedRadioModel = model,
+                    configuration = configuration,
+                    lastBackup = null,
+                    localImage = base.localImage.copy(sourceModel = model),
+                )
+            }
             SCENARIO_CHANNELS_LIST -> base.copy(
                 configuration = sampleChannelsConfiguration(),
             )
@@ -483,6 +551,8 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         private const val SCENARIO_DRAFT_UNRECOVERABLE = "draft-unrecoverable"
         private const val SCENARIO_READ_FAILED = "read-failed"
         private const val SCENARIO_WRITE_VERIFIED = "write-verified"
+        private const val SCENARIO_GUIDE = "channels-guide"
+        private const val SCENARIO_RT85 = "settings-rt85"
         private const val SCENARIO_CHANNELS_LIST = "channels-list"
         private const val SCENARIO_CHANNELS_FULL = "channels-full"
         private const val SCENARIO_CHANNEL_EDITOR = "channel-editor"

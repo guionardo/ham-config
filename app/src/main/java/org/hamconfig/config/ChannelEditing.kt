@@ -420,9 +420,9 @@ object ChannelEditorRules {
             lower.contains("location") || lower.contains("occupied") || lower.contains("duplicate") ->
                 ChannelEditorField.POSITION
             lower.contains("name") -> ChannelEditorField.NAME
-            lower.contains("receive frequency") -> ChannelEditorField.RX_FREQUENCY
             lower.contains("offset") || lower.contains("transmit frequency") ||
                 lower.contains("duplex") || lower.contains("split") -> ChannelEditorField.DUPLEX
+            lower.contains("receive frequency") -> ChannelEditorField.RX_FREQUENCY
             lower.contains("tone") || lower.contains("tsql") || lower.contains("dtcs") ||
                 lower.contains("cross mode") -> ChannelEditorField.TONE
             lower.contains("mode") -> ChannelEditorField.MODE

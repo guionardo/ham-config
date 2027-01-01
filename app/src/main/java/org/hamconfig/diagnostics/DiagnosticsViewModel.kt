@@ -41,6 +41,7 @@ import org.hamconfig.config.RadioConfiguration
 import org.hamconfig.config.RadioConfigurationCodecs
 import org.hamconfig.config.RadioConfigurationException
 import org.hamconfig.config.RadioConfigurationValidator
+import org.hamconfig.config.withSettingValue
 import org.hamconfig.radio.BackupSourceBinding
 import org.hamconfig.radio.RadioBackupStore
 import org.hamconfig.radio.RadioDriver
@@ -1658,11 +1659,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         val state = _uiState.value
         val configuration = state.configuration ?: return
         if (state.operation.isBusy) return
+        val updated = configuration.withSettingValue(id, value) ?: return
         if (!ensureDraftJournalWritable()) return
-        val settings = configuration.settings.map { setting ->
-            if (setting.id == id) setting.copy(value = value) else setting
-        }
-        val updated = configuration.copy(settings = settings)
         val outcome = commitDraftEdit(updated) {
             _uiState.update { current ->
                 current.copy(

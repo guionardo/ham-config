@@ -161,7 +161,7 @@ fun ChannelListControlsCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> DropdownField(
+internal fun <T> DropdownField(
     label: String,
     selectedLabel: String,
     options: List<Pair<T, String>>,

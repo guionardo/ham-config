@@ -35,7 +35,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
@@ -56,7 +55,6 @@ import org.hamconfig.config.ChannelFilter
 import org.hamconfig.config.ChannelListRules
 import org.hamconfig.config.ChannelSort
 import org.hamconfig.config.RadioChannel
-import org.hamconfig.config.RadioSettingField
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.diagnostics.CableReadiness
@@ -114,7 +112,6 @@ fun DiagnosticScreen(
     val aboutScrollState = rememberScrollState()
     var showRemoveBackups by rememberSaveable { mutableStateOf(false) }
     var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
-    var editingSetting by remember { mutableStateOf<RadioSettingField?>(null) }
     var channelQuery by rememberSaveable { mutableStateOf("") }
     var channelFilterName by rememberSaveable { mutableStateOf(ChannelFilter.ALL.name) }
     var channelSortName by rememberSaveable { mutableStateOf(ChannelSort.POSITION.name) }
@@ -254,7 +251,7 @@ fun DiagnosticScreen(
                 onExportCsv = onExportCsv,
                 onApplyConfiguration = onApplyConfiguration,
                 onDiscardConfiguration = onDiscardConfiguration,
-                onEditSetting = { editingSetting = it },
+                onUpdateSetting = onUpdateSetting,
                 onOpenRadio = { selectedTab = AppTab.RADIO },
                 onOpenBackups = { selectedTab = AppTab.BACKUPS },
                 scrollState = settingsScrollState,
@@ -291,24 +288,16 @@ fun DiagnosticScreen(
     }
 
     val configuration = state.configuration
-    editingSetting?.let { setting ->
-        SettingEditDialog(
-            setting = setting,
-            onDismiss = { editingSetting = null },
-            onSave = { value ->
-                onUpdateSetting(setting.id, value)
-                editingSetting = null
-            },
-        )
-    }
-
     if (showRepeaterHelper) {
         if (configuration == null) {
             showRepeaterHelper = false
         } else {
-            RepeaterHelperDialog(
+            RepeaterAssistant(
                 configuration = configuration,
                 gridLocator = state.gridLocator,
+                locationGranted = state.locationPermissionGranted,
+                simulated = state.simulated,
+                busy = state.busy || state.draftRecoveryIssue != null,
                 gridLocatorLoading = state.locating,
                 onRefreshGridLocator = onRefreshGridLocator,
                 onDismiss = { showRepeaterHelper = false },
@@ -1192,7 +1181,7 @@ private fun SettingsTabContent(
     onExportCsv: () -> Unit,
     onApplyConfiguration: () -> Unit,
     onDiscardConfiguration: () -> Unit,
-    onEditSetting: (RadioSettingField) -> Unit,
+    onUpdateSetting: (String, Int) -> Unit,
     onOpenRadio: () -> Unit,
     onOpenBackups: () -> Unit,
     scrollState: ScrollState,
@@ -1210,6 +1199,11 @@ private fun SettingsTabContent(
             .padding(UiSpacing.screen),
         verticalArrangement = Arrangement.spacedBy(UiSpacing.section),
     ) {
+        RadioSettingsCard(
+            configuration = configuration,
+            enabled = !state.busy && state.draftRecoveryIssue == null,
+            onUpdate = onUpdateSetting,
+        )
         EditorActionsCard(
             configuration = configuration,
             dirty = state.configDirty,
@@ -1223,11 +1217,6 @@ private fun SettingsTabContent(
             onExportCsv = onExportCsv,
             onApply = onApplyConfiguration,
             onDiscard = onDiscardConfiguration,
-        )
-        EditorSettingsCard(
-            settings = configuration.settings,
-            busy = state.busy,
-            onEditSetting = onEditSetting,
         )
     }
 }
