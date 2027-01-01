@@ -147,7 +147,7 @@
     <string name="config_no_channels">No active channels. Add one or import a CHIRP CSV file.</string>
     <string name="setting_range">Allowed range: %1$d–%2$d</string>
     <string name="section_saved_backups">Saved backups (%1$d)</string>
-    <string name="saved_backups_hint">Load a saved backup to restore it to the same compatible radio model. Writes still require connected-radio compatibility checks, confirmation, and read-back verification.</string>
+    <string name="saved_backups_hint">Grouped by radio model. Open a backup to restore it, or rename, export, protect and manage backups without touching the radio.</string>
     <string name="saved_backup_title">%1$s · %2$s</string>
     <string name="saved_backup_summary">%1$s · %2$d bytes · %3$s…</string>
     <string name="action_load_backup">Load</string>
