@@ -532,7 +532,7 @@ private fun DeleteBackupsDialog(
         title = { Text(stringResource(R.string.dialog_delete_backups_title)) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(stringResource(R.string.dialog_delete_backups_message, selected.size))
