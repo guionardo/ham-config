@@ -11,9 +11,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.hamconfig.diagnostics.DiagnosticsViewModel
 import org.hamconfig.diagnostics.DraftDecision
+import org.hamconfig.radio.StoredBackup
 import org.hamconfig.ui.DiagnosticScreen
 import org.hamconfig.ui.theme.HamConfigTheme
 import org.hamconfig.usb.usbDeviceExtra
@@ -34,6 +38,16 @@ class MainActivity : ComponentActivity() {
                 val exportCsvLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("text/csv"),
                 ) { uri -> uri?.let(viewModel::exportCsv) }
+                var pendingBackupExport by remember { mutableStateOf<StoredBackup?>(null) }
+                val exportBackupLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("application/zip"),
+                ) { uri ->
+                    val backup = pendingBackupExport
+                    pendingBackupExport = null
+                    if (uri != null && backup != null) {
+                        viewModel.exportBackup(backup, uri)
+                    }
+                }
                 val locationPermissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions(),
                 ) { results ->
@@ -73,7 +87,14 @@ class MainActivity : ComponentActivity() {
                     onDiscardConfiguration = viewModel::discardConfigurationChanges,
                     onLoadBackup = viewModel::loadSavedBackup,
                     onRefreshBackups = viewModel::refreshSavedBackups,
-                    onRemoveBackups = viewModel::deleteBackups,
+                    onRequestCloseActiveImage = viewModel::requestCloseActiveImage,
+                    onRenameBackup = viewModel::renameBackup,
+                    onSetBackupProtected = viewModel::setBackupProtected,
+                    onExportBackup = { backup ->
+                        pendingBackupExport = backup
+                        exportBackupLauncher.launch("${backup.imageFile.nameWithoutExtension}-backup.zip")
+                    },
+                    onDeleteBackups = viewModel::deleteBackups,
                     onOpenChannelEditor = viewModel::openChannelEditor,
                     onUpdateChannelEditorForm = viewModel::updateChannelEditorForm,
                     onCloseChannelEditor = viewModel::closeChannelEditor,
