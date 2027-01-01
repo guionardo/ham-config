@@ -272,8 +272,57 @@ class RadioBackupManagementTest {
     }
 
     @Test
-    fun `explicit established unit identity separates units and enables conservative reuse`() {
+    fun `explicit established unit identity separates units and reuses consecutive identical reads`() {
         val directory = Files.createTempDirectory("ham-dedup-identity").toFile()
+        try {
+            val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
+            val store = RadioBackupStore(directory, clock)
+            val identityA = uv5rIdentity()
+            val bytes = uv5rImage(fill = 0x22).bytes
+            val first = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitA)
+            assertFalse(first.reused)
+
+            clock.current = Instant.parse("2027-01-01T10:01:00Z")
+            val otherUnit = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitB)
+            assertFalse(otherUnit.reused)
+            assertNotEquals(first.imageFile, otherUnit.imageFile)
+
+            clock.current = Instant.parse("2027-01-01T10:02:00Z")
+            val localEdit = store.saveLocalEdit(uv5rImage(identity = identityA, bytes = bytes))
+            val localEntry = store.listSavedBackups().single { it.imageFile == localEdit.imageFile }
+            assertEquals(BackupOrigin.CONFIGURATION_EDIT, localEntry.origin)
+            assertFalse(localEntry.protected)
+
+            clock.current = Instant.parse("2027-01-01T10:03:00Z")
+            val reusedUnitA = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitA)
+            assertTrue(reusedUnitA.reused)
+            assertEquals(first.imageFile, reusedUnitA.imageFile)
+            val unitAEntry = store.listSavedBackups().single { it.imageFile == first.imageFile }
+            assertEquals(unitA, unitAEntry.unitIdentity)
+            assertEquals(2, unitAEntry.readCount)
+            val unitBEntry = store.listSavedBackups().single { it.imageFile == otherUnit.imageFile }
+            assertEquals(unitB, unitBEntry.unitIdentity)
+            assertEquals(1, unitBEntry.readCount)
+
+            val rtImage = rt85Image()
+            val rtFirst = store.saveAutomaticRead(rtImage, unitA)
+            clock.current = Instant.parse("2027-01-01T10:04:00Z")
+            val rtSecond = store.saveAutomaticRead(rtImage, unitA)
+            assertFalse(rtFirst.reused)
+            assertTrue(rtSecond.reused)
+            assertEquals(rtFirst.imageFile, rtSecond.imageFile)
+            clock.current = Instant.parse("2027-01-01T10:05:00Z")
+            val rtNoIdentity = store.saveAutomaticRead(rtImage)
+            assertFalse(rtNoIdentity.reused)
+            assertNotEquals(rtFirst.imageFile, rtNoIdentity.imageFile)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `incompatible or unknown intervening fingerprint for same unit forces fresh backups`() {
+        val directory = Files.createTempDirectory("ham-dedup-identity-change").toFile()
         try {
             val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
             val store = RadioBackupStore(directory, clock)
@@ -288,17 +337,21 @@ class RadioBackupManagementTest {
             assertFalse(first.reused)
 
             clock.current = Instant.parse("2027-01-01T10:01:00Z")
-            val otherUnit = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitB)
-            assertFalse(otherUnit.reused)
-            assertNotEquals(first.imageFile, otherUnit.imageFile)
-
-            clock.current = Instant.parse("2027-01-01T10:02:00Z")
-            val differentFingerprint = store.saveAutomaticRead(
+            val changedFingerprint = store.saveAutomaticRead(
                 uv5rImage(identity = identityB, bytes = bytes),
                 unitA,
             )
-            assertFalse(differentFingerprint.reused)
-            assertNotEquals(first.imageFile, differentFingerprint.imageFile)
+            assertFalse(changedFingerprint.reused)
+            assertNotEquals(first.imageFile, changedFingerprint.imageFile)
+
+            clock.current = Instant.parse("2027-01-01T10:02:00Z")
+            val backToCompatible = store.saveAutomaticRead(
+                uv5rImage(identity = identityA, bytes = bytes),
+                unitA,
+            )
+            assertFalse(backToCompatible.reused)
+            assertNotEquals(first.imageFile, backToCompatible.imageFile)
+            assertNotEquals(changedFingerprint.imageFile, backToCompatible.imageFile)
 
             clock.current = Instant.parse("2027-01-01T10:03:00Z")
             val unknownFingerprint = store.saveAutomaticRead(
@@ -306,36 +359,17 @@ class RadioBackupManagementTest {
                 unitA,
             )
             assertFalse(unknownFingerprint.reused)
+            assertNotEquals(backToCompatible.imageFile, unknownFingerprint.imageFile)
 
             clock.current = Instant.parse("2027-01-01T10:04:00Z")
-            val localEdit = store.saveLocalEdit(uv5rImage(identity = identityA, bytes = bytes))
-            assertFalse(localEdit.reused)
-            val localEntry = store.listSavedBackups().single { it.imageFile == localEdit.imageFile }
-            assertEquals(BackupOrigin.CONFIGURATION_EDIT, localEntry.origin)
-            assertFalse(localEntry.protected)
-
-            clock.current = Instant.parse("2027-01-01T10:05:00Z")
-            val reusedUnitA = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitA)
-            assertTrue(reusedUnitA.reused)
-            assertEquals(first.imageFile, reusedUnitA.imageFile)
-            val unitAEntry = store.listSavedBackups().single { it.imageFile == first.imageFile }
-            assertEquals(unitA, unitAEntry.unitIdentity)
-            assertEquals(2, unitAEntry.readCount)
-            val unitBEntry = store.listSavedBackups().single { it.imageFile == otherUnit.imageFile }
-            assertEquals(unitB, unitBEntry.unitIdentity)
-            assertEquals(1, unitBEntry.readCount)
-
-            val rtImage = rt85Image()
-            val rtFirst = store.saveAutomaticRead(rtImage, unitA)
-            clock.current = Instant.parse("2027-01-01T10:06:00Z")
-            val rtSecond = store.saveAutomaticRead(rtImage, unitA)
-            assertFalse(rtFirst.reused)
-            assertTrue(rtSecond.reused)
-            assertEquals(rtFirst.imageFile, rtSecond.imageFile)
-            clock.current = Instant.parse("2027-01-01T10:07:00Z")
-            val rtNoIdentity = store.saveAutomaticRead(rtImage)
-            assertFalse(rtNoIdentity.reused)
-            assertNotEquals(rtFirst.imageFile, rtNoIdentity.imageFile)
+            val afterUnknown = store.saveAutomaticRead(
+                uv5rImage(identity = identityA, bytes = bytes),
+                unitA,
+            )
+            assertFalse(afterUnknown.reused)
+            assertNotEquals(first.imageFile, afterUnknown.imageFile)
+            assertNotEquals(unknownFingerprint.imageFile, afterUnknown.imageFile)
+            assertEquals(5, store.listSavedBackups().size)
         } finally {
             directory.deleteRecursively()
         }

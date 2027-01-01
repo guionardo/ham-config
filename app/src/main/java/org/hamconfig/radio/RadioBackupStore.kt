@@ -213,10 +213,7 @@ class RadioBackupStore(
                     } && automatic.map { it.sequence }.distinct().size == automatic.size
                     if (sequencesUnambiguous) {
                         val latest = automatic
-                            .filter {
-                                it.unitIdentity == establishedUnitIdentity &&
-                                    it.compatibilityFingerprint() == fingerprint
-                            }
+                            .filter { it.unitIdentity == establishedUnitIdentity }
                             .maxWithOrNull(compareBy<StoredBackup> { it.sequence })
                         val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull()
                         val latestInsideDirectory = latest != null &&
@@ -225,7 +222,10 @@ class RadioBackupStore(
                                 latest.imageFile.canonicalFile.parentFile == canonicalDirectory &&
                                     latest.metadataFile.canonicalFile.parentFile == canonicalDirectory
                             }.getOrDefault(false)
-                        if (latest != null && latestInsideDirectory) {
+                        if (latest != null &&
+                            latestInsideDirectory &&
+                            latest.compatibilityFingerprint() == fingerprint
+                        ) {
                             val existing = runCatching { loadSavedBackup(latest) }.getOrNull()
                             if (existing != null &&
                                 existing.model == image.model &&
