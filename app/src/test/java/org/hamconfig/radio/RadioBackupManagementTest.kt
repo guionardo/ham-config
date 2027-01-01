@@ -29,6 +29,9 @@ class RadioBackupManagementTest {
         override fun withZone(zone: ZoneId): Clock = this
     }
 
+    private val unitA = EstablishedUnitIdentity.forTestOnly("synthetic-unit-a")
+    private val unitB = EstablishedUnitIdentity.forTestOnly("synthetic-unit-b")
+
     private fun uv5rIdentity(
         version: String = "291",
         identHex: String = "AA 42 46 42 32 39 31 DD",
@@ -169,16 +172,16 @@ class RadioBackupManagementTest {
             val store = RadioBackupStore(directory, clock)
             val image = uv5rImage()
 
-            val first = store.saveAutomaticRead(image)
+            val first = store.saveAutomaticRead(image, unitA)
             assertFalse(first.reused)
             val firstEntry = store.listSavedBackups().single()
             val originalBytes = first.imageFile.readBytes()
             val renamed = store.renameSavedBackup(firstEntry, "HT-1")
             assertEquals("HT-1", renamed.name)
-            assertEquals(1, directory.listFiles()!!.size / 2)
+            assertEquals(2, directory.listFiles()!!.size)
 
             clock.current = Instant.parse("2027-01-01T11:30:00Z")
-            val second = store.saveAutomaticRead(image)
+            val second = store.saveAutomaticRead(image, unitA)
             assertTrue(second.reused)
             assertEquals(first.imageFile, second.imageFile)
             assertEquals(first.metadataFile, second.metadataFile)
@@ -210,11 +213,11 @@ class RadioBackupManagementTest {
             val changedBytes = imageA.bytes.copyOf().also { it[it.lastIndex] = (it.last() + 1).toByte() }
             val imageB = uv5rImage(bytes = changedBytes)
 
-            val first = store.saveAutomaticRead(imageA)
+            val first = store.saveAutomaticRead(imageA, unitA)
             clock.current = Instant.parse("2027-01-01T10:05:00Z")
-            val second = store.saveAutomaticRead(imageB)
+            val second = store.saveAutomaticRead(imageB, unitA)
             clock.current = Instant.parse("2027-01-01T10:10:00Z")
-            val third = store.saveAutomaticRead(imageA)
+            val third = store.saveAutomaticRead(imageA, unitA)
 
             assertFalse(first.reused)
             assertFalse(second.reused)
@@ -234,7 +237,42 @@ class RadioBackupManagementTest {
     }
 
     @Test
-    fun `identity separation unknown identity local edits and rt85 format are conservative`() {
+    fun `production reads fail closed with identical tuple and bytes and preserve distinct histories`() {
+        val directory = Files.createTempDirectory("ham-dedup-physical").toFile()
+        try {
+            val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
+            val store = RadioBackupStore(directory, clock)
+            val image = uv5rImage(fill = 0x22)
+            val first = store.saveAutomaticRead(image)
+            val firstEntry = store.renameSavedBackup(store.listSavedBackups().single(), "Radio eight")
+            assertTrue(firstEntry.protected)
+            val firstMetadataBefore = firstEntry.metadataFile.readText()
+            val firstBytes = first.imageFile.readBytes()
+
+            clock.current = Instant.parse("2027-01-01T10:01:00Z")
+            val second = store.saveAutomaticRead(image)
+            assertFalse(first.reused)
+            assertFalse(second.reused)
+            assertNotEquals(first.imageFile, second.imageFile)
+            assertEquals(2, store.listSavedBackups().size)
+            assertEquals(firstMetadataBefore, firstEntry.metadataFile.readText())
+            assertArrayEquals(firstBytes, first.imageFile.readBytes())
+            val secondEntry = store.listSavedBackups().single { it.imageFile == second.imageFile }
+            assertEquals(BackupOrigin.RADIO_READ, secondEntry.origin)
+            assertTrue(secondEntry.protected)
+            assertNull(secondEntry.unitIdentity)
+            assertNull(firstEntry.unitIdentity)
+            assertNotNull(firstEntry.compatibilityFingerprint())
+            assertEquals(firstEntry.compatibilityFingerprint(), secondEntry.compatibilityFingerprint())
+            assertTrue(store.verifySavedBackup(firstEntry.toSourceBinding()) != null)
+            assertTrue(store.loadSavedBackup(secondEntry).bytes.contentEquals(image.bytes))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `explicit established unit identity separates units and enables conservative reuse`() {
         val directory = Files.createTempDirectory("ham-dedup-identity").toFile()
         try {
             val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
@@ -246,40 +284,163 @@ class RadioBackupManagementTest {
                 firmwareHex = "20 20 56 65 72 20 20 42 46 42 32 33 31 20",
             )
             val bytes = uv5rImage(fill = 0x22).bytes
-            val first = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes))
+            val first = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitA)
+            assertFalse(first.reused)
+
             clock.current = Instant.parse("2027-01-01T10:01:00Z")
-            val second = store.saveAutomaticRead(uv5rImage(identity = identityB, bytes = bytes))
-            assertFalse(second.reused)
-            assertNotEquals(first.imageFile, second.imageFile)
+            val otherUnit = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitB)
+            assertFalse(otherUnit.reused)
+            assertNotEquals(first.imageFile, otherUnit.imageFile)
 
             clock.current = Instant.parse("2027-01-01T10:02:00Z")
-            val unknown = store.saveAutomaticRead(
-                uv5rImage(
-                    identity = uv5rIdentity(identHex = "", firmwareHex = ""),
-                    bytes = bytes,
-                ),
+            val differentFingerprint = store.saveAutomaticRead(
+                uv5rImage(identity = identityB, bytes = bytes),
+                unitA,
             )
-            assertFalse(unknown.reused)
+            assertFalse(differentFingerprint.reused)
+            assertNotEquals(first.imageFile, differentFingerprint.imageFile)
 
             clock.current = Instant.parse("2027-01-01T10:03:00Z")
+            val unknownFingerprint = store.saveAutomaticRead(
+                uv5rImage(identity = uv5rIdentity(identHex = "", firmwareHex = ""), bytes = bytes),
+                unitA,
+            )
+            assertFalse(unknownFingerprint.reused)
+
+            clock.current = Instant.parse("2027-01-01T10:04:00Z")
             val localEdit = store.saveLocalEdit(uv5rImage(identity = identityA, bytes = bytes))
             assertFalse(localEdit.reused)
             val localEntry = store.listSavedBackups().single { it.imageFile == localEdit.imageFile }
             assertEquals(BackupOrigin.CONFIGURATION_EDIT, localEntry.origin)
             assertFalse(localEntry.protected)
 
-            clock.current = Instant.parse("2027-01-01T10:04:00Z")
-            val reusedIdentityA = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes))
-            assertTrue(reusedIdentityA.reused)
-            assertEquals(first.imageFile, reusedIdentityA.imageFile)
+            clock.current = Instant.parse("2027-01-01T10:05:00Z")
+            val reusedUnitA = store.saveAutomaticRead(uv5rImage(identity = identityA, bytes = bytes), unitA)
+            assertTrue(reusedUnitA.reused)
+            assertEquals(first.imageFile, reusedUnitA.imageFile)
+            val unitAEntry = store.listSavedBackups().single { it.imageFile == first.imageFile }
+            assertEquals(unitA, unitAEntry.unitIdentity)
+            assertEquals(2, unitAEntry.readCount)
+            val unitBEntry = store.listSavedBackups().single { it.imageFile == otherUnit.imageFile }
+            assertEquals(unitB, unitBEntry.unitIdentity)
+            assertEquals(1, unitBEntry.readCount)
 
             val rtImage = rt85Image()
-            val rtFirst = store.saveAutomaticRead(rtImage)
-            clock.current = Instant.parse("2027-01-01T10:05:00Z")
-            val rtSecond = store.saveAutomaticRead(rtImage)
+            val rtFirst = store.saveAutomaticRead(rtImage, unitA)
+            clock.current = Instant.parse("2027-01-01T10:06:00Z")
+            val rtSecond = store.saveAutomaticRead(rtImage, unitA)
             assertFalse(rtFirst.reused)
             assertTrue(rtSecond.reused)
             assertEquals(rtFirst.imageFile, rtSecond.imageFile)
+            clock.current = Instant.parse("2027-01-01T10:07:00Z")
+            val rtNoIdentity = store.saveAutomaticRead(rtImage)
+            assertFalse(rtNoIdentity.reused)
+            assertNotEquals(rtFirst.imageFile, rtNoIdentity.imageFile)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `clock rollback uses persisted sequence rather than wall clock for latest baseline`() {
+        val directory = Files.createTempDirectory("ham-dedup-clock").toFile()
+        try {
+            val clock = MutableClock(Instant.parse("2027-01-01T12:00:00Z"))
+            val store = RadioBackupStore(directory, clock)
+            val imageA = uv5rImage()
+            val changedBytes = imageA.bytes.copyOf().also { it[10] = (it[10] + 1).toByte() }
+            val imageB = uv5rImage(bytes = changedBytes)
+
+            val first = store.saveAutomaticRead(imageA, unitA)
+            clock.current = Instant.parse("2027-01-01T09:00:00Z")
+            val second = store.saveAutomaticRead(imageB, unitA)
+            clock.current = Instant.parse("2027-01-01T14:00:00Z")
+            val third = store.saveAutomaticRead(imageA, unitA)
+
+            assertFalse(first.reused)
+            assertFalse(second.reused)
+            assertFalse(third.reused)
+            assertNotEquals(first.imageFile, third.imageFile)
+            val entries = store.listSavedBackups()
+            assertEquals(listOf(3L, 2L, 1L), entries.map { it.sequence })
+            assertEquals(
+                listOf(imageA.sha256, imageB.sha256, imageA.sha256),
+                entries.map { it.sha256 },
+            )
+            assertEquals(
+                listOf(
+                    Instant.parse("2027-01-01T14:00:00Z"),
+                    Instant.parse("2027-01-01T09:00:00Z"),
+                    Instant.parse("2027-01-01T12:00:00Z"),
+                ),
+                entries.map { it.savedAt },
+            )
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `ambiguous or legacy automatic read sequences fail closed instead of reusing`() {
+        val directory = Files.createTempDirectory("ham-dedup-sequence").toFile()
+        try {
+            val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
+            val store = RadioBackupStore(directory, clock)
+            val image = uv5rImage()
+            val first = store.saveAutomaticRead(image, unitA)
+            val metadata = first.metadataFile
+            metadata.writeText(
+                metadata.readLines().joinToString("\n") { line ->
+                    if (line.startsWith("sequence=")) "sequence=0" else line
+                } + "\n",
+            )
+            clock.current = Instant.parse("2027-01-01T10:01:00Z")
+            val next = store.saveAutomaticRead(image, unitA)
+            assertFalse(next.reused)
+            assertNotEquals(first.imageFile, next.imageFile)
+            assertEquals(2, store.listSavedBackups().size)
+
+            val secondMetadata = next.metadataFile
+            val secondSequence = secondMetadata.readLines().first { it.startsWith("sequence=") }
+            first.metadataFile.writeText(
+                metadata.readLines().joinToString("\n") { line ->
+                    when {
+                        line.startsWith("sequence=") -> secondSequence
+                        line.startsWith("established_identity=") -> "established_identity=synthetic-unit-a"
+                        else -> line
+                    }
+                } + "\n",
+            )
+            // Duplicate persisted sequence makes the latest baseline ambiguous.
+            clock.current = Instant.parse("2027-01-01T10:02:00Z")
+            val duplicate = store.saveAutomaticRead(image, unitA)
+            assertFalse(duplicate.reused)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `orphan sidecar name is reserved and never overwritten by a same clock backup`() {
+        val directory = Files.createTempDirectory("ham-orphan-sidecar").toFile()
+        try {
+            val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
+            val store = RadioBackupStore(directory, clock)
+            val image = uv5rImage()
+            val first = store.save(image)
+            val orphanMetadata = first.metadataFile
+            val orphanBytes = orphanMetadata.readBytes()
+            assertTrue(first.imageFile.delete())
+            assertTrue(orphanMetadata.isFile)
+
+            val second = store.save(image)
+            assertNotEquals(first.imageFile.name, second.imageFile.name)
+            assertNotEquals(orphanMetadata.name, second.metadataFile.name)
+            assertTrue(second.imageFile.name.endsWith("-1.img"))
+            assertTrue(second.metadataFile.name.endsWith("-1.txt"))
+            assertArrayEquals(orphanBytes, orphanMetadata.readBytes())
+            assertArrayEquals(image.bytes, second.imageFile.readBytes())
+            assertArrayEquals(image.bytes, store.loadSavedBackup(store.listSavedBackups().single()).bytes)
         } finally {
             directory.deleteRecursively()
         }
@@ -294,12 +455,12 @@ class RadioBackupManagementTest {
             val imageA = uv5rImage()
             val changedBytes = imageA.bytes.copyOf().also { it[10] = (it[10] + 1).toByte() }
             val imageB = uv5rImage(bytes = changedBytes)
-            store.saveAutomaticRead(imageA)
+            store.saveAutomaticRead(imageA, unitA)
             clock.current = Instant.parse("2027-01-01T10:01:00Z")
-            val backupB = store.saveAutomaticRead(imageB)
+            val backupB = store.saveAutomaticRead(imageB, unitA)
             backupB.imageFile.writeBytes(changedBytes.copyOf().also { it[0] = (it[0].toInt() xor 0xFF).toByte() })
             clock.current = Instant.parse("2027-01-01T10:02:00Z")
-            val afterCorrupt = store.saveAutomaticRead(imageA)
+            val afterCorrupt = store.saveAutomaticRead(imageA, unitA)
             assertFalse(afterCorrupt.reused)
             assertNotEquals(backupB.imageFile, afterCorrupt.imageFile)
             assertEquals(3, store.listSavedBackups().size)
@@ -308,12 +469,12 @@ class RadioBackupManagementTest {
             try {
                 val clock2 = MutableClock(Instant.parse("2027-01-01T11:00:00Z"))
                 val store2 = RadioBackupStore(directory2, clock2)
-                store2.saveAutomaticRead(imageA)
+                store2.saveAutomaticRead(imageA, unitA)
                 clock2.current = Instant.parse("2027-01-01T11:01:00Z")
-                val latest = store2.saveAutomaticRead(imageB)
+                val latest = store2.saveAutomaticRead(imageB, unitA)
                 latest.imageFile.delete()
                 clock2.current = Instant.parse("2027-01-01T11:02:00Z")
-                val afterMissing = store2.saveAutomaticRead(imageA)
+                val afterMissing = store2.saveAutomaticRead(imageA, unitA)
                 assertFalse(afterMissing.reused)
                 assertEquals(3, store2.listSavedBackups().size + 1)
             } finally {
@@ -331,12 +492,12 @@ class RadioBackupManagementTest {
             val clock = MutableClock(Instant.parse("2027-01-01T10:00:00Z"))
             val store = RadioBackupStore(directory, clock)
             val image = uv5rImage()
-            store.saveAutomaticRead(image)
+            store.saveAutomaticRead(image, unitA)
             val metadata = File(directory, "uv5r-20270101-100000-${image.sha256.take(8)}.txt")
             assertTrue(metadata.isFile)
             metadata.writeText("broken-without-model-id\n")
             clock.current = Instant.parse("2027-01-01T10:01:00Z")
-            val next = store.saveAutomaticRead(image)
+            val next = store.saveAutomaticRead(image, unitA)
             assertFalse(next.reused)
             assertNotEquals(metadata, next.metadataFile)
         } finally {
@@ -366,13 +527,13 @@ class RadioBackupManagementTest {
                 },
             )
             val imageA = uv5rImage()
-            val first = store.saveAutomaticRead(imageA)
+            val first = store.saveAutomaticRead(imageA, unitA)
             val metadataBefore = first.metadataFile.readText()
 
             failNextMetadata = true
             clock.current = Instant.parse("2027-01-01T10:05:00Z")
             val reuseError = assertThrows(RadioException::class.java) {
-                store.saveAutomaticRead(imageA)
+                store.saveAutomaticRead(imageA, unitA)
             }
             assertTrue(reuseError.message.orEmpty().contains("Could not update backup metadata"))
             assertEquals(metadataBefore, first.metadataFile.readText())
@@ -382,7 +543,7 @@ class RadioBackupManagementTest {
             val changed = uv5rImage(bytes = imageA.bytes.copyOf().also { it[20] = (it[20] + 1).toByte() })
             clock.current = Instant.parse("2027-01-01T10:06:00Z")
             val newError = assertThrows(RadioException::class.java) {
-                store.saveAutomaticRead(changed)
+                store.saveAutomaticRead(changed, unitA)
             }
             assertTrue(newError.message.orEmpty().contains("Could not save backup"))
             assertEquals(2, directory.listFiles()!!.size)

@@ -881,6 +881,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     val port = deviceLister.findPort(deviceId)
                         ?: throw IOException(app.getString(R.string.msg_no_port))
                     val image = driver.read(UsbSerialTransport(port, usbManager, driver.baudRate))
+                    // Current radio protocols do not establish per-unit physical identity:
+                    // fail closed and persist a separate automatic backup.
                     val saved = backupStore.saveAutomaticRead(image)
                     val configuration = RadioConfigurationCodecs.forModel(image.model).decode(image)
                     ReadOutcome(

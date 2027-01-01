@@ -19,6 +19,24 @@ enum class BackupOrigin {
     LEGACY_UNKNOWN,
 }
 
+/**
+ * Opaque unit identity that must be established independently of the protocol
+ * compatibility fingerprint. No current production driver establishes one, so
+ * production automatic reads pass null and fail closed to a new backup. The
+ * internal factory exists only for synthetic contract tests.
+ */
+@JvmInline
+value class EstablishedUnitIdentity private constructor(internal val token: String) {
+    companion object {
+        internal fun forTestOnly(token: String): EstablishedUnitIdentity {
+            require(token.isNotBlank() && token.none { it.isISOControl() }) {
+                "Test unit identity must be a nonblank single-line token."
+            }
+            return EstablishedUnitIdentity(token)
+        }
+    }
+}
+
 data class SavedBackup(
     val imageFile: File,
     val metadataFile: File,
@@ -40,8 +58,10 @@ data class StoredBackup(
     val lastReadAt: Instant? = null,
     val readCount: Int = 0,
     val sequence: Long = 0L,
+    val metadataVersion: Int = 1,
+    val unitIdentity: EstablishedUnitIdentity? = null,
 ) {
-    fun identityKey(): BackupIdentityKey? = establishedIdentityKey(
+    fun compatibilityFingerprint(): BackupCompatibilityFingerprint? = deriveCompatibilityFingerprint(
         model = model,
         identity = identity,
         size = size,
@@ -76,13 +96,12 @@ fun StoredBackup.toSourceBinding(): BackupSourceBinding = BackupSourceBinding(
 )
 
 /**
- * Identity comparison key derived from the existing radio-reported identity
+ * Compatibility fingerprint derived from the existing radio-reported identity
  * fields. Neither supported protocol exposes a unique hardware serial, so this
- * is deliberately an exact fingerprint of the verified model/firmware/ident
- * report plus image format; incomplete or inconsistent identity falls back to
- * no reuse. It is never reduced to the radio model alone.
+ * proves compatibility of model/firmware/ident report and image format only;
+ * it is NOT physical unit identity and is never sufficient for deduplication.
  */
-data class BackupIdentityKey(
+data class BackupCompatibilityFingerprint(
     val model: RadioModel,
     val identHex: String,
     val firmwareLabel: String,
@@ -108,11 +127,11 @@ private fun parseHexBytesOrNull(text: String): ByteArray? =
             .toByteArray()
     }.getOrNull()
 
-private fun establishedIdentityKey(
+private fun deriveCompatibilityFingerprint(
     model: RadioModel,
     identity: RadioIdentity,
     size: Int,
-): BackupIdentityKey? {
+): BackupCompatibilityFingerprint? {
     if (identity.model != model) return null
     if (size != expectedRadioImageSize(model)) return null
     if (identity.firmwareLabel.isBlank() || identity.baseType.isBlank()) return null
@@ -132,7 +151,7 @@ private fun establishedIdentityKey(
             if (identity.baseType != "UV88" || firmwareBytes.decodeToString() != "UV88") return null
         }
     }
-    return BackupIdentityKey(
+    return BackupCompatibilityFingerprint(
         model = model,
         identHex = Hex.format(identBytes),
         firmwareLabel = identity.firmwareLabel,
@@ -172,56 +191,78 @@ class RadioBackupStore(
         saveInternal(image, BackupOrigin.CONFIGURATION_EDIT, protected = false)
 
     /**
-     * Records a successful complete radio read. Consecutive identical images
-     * from the same established identity and compatible format reuse the latest
-     * intact automatic-read backup and only update separate read-event metadata.
+     * Records a successful complete radio read. A separately established unit
+     * identity may enable conservative reuse; current production drivers do not
+     * establish one, so production reads always persist a new backup. Reuse also
+     * requires matching compatibility fingerprint, sequence ordering and intact
+     * image contents. Only read-event metadata is updated on reuse.
      */
-    fun saveAutomaticRead(image: RadioImage): SavedBackup {
+    fun saveAutomaticRead(
+        image: RadioImage,
+        establishedUnitIdentity: EstablishedUnitIdentity? = null,
+    ): SavedBackup {
         validateImageFormat(image)
-        val key = establishedIdentityKey(image.model, image.identity, image.size)
-        if (key != null) {
-            val records = allMetadataRecordsOrNull()
-            if (records != null) {
-                val latest = records
-                    .filter { it.origin == BackupOrigin.RADIO_READ && it.identityKey() == key }
-                    .maxWithOrNull(backupHistoryAscending())
-                val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull()
-                val latestInsideDirectory = latest != null &&
-                    canonicalDirectory != null &&
-                    runCatching {
-                        latest.imageFile.canonicalFile.parentFile == canonicalDirectory &&
-                            latest.metadataFile.canonicalFile.parentFile == canonicalDirectory
-                    }.getOrDefault(false)
-                if (latest != null && latestInsideDirectory) {
-                    val existing = runCatching { loadSavedBackup(latest) }.getOrNull()
-                    if (existing != null &&
-                        existing.model == image.model &&
-                        existing.size == image.size &&
-                        existing.sha256 == image.sha256 &&
-                        establishedIdentityKey(existing.model, existing.identity, existing.size) == key
-                    ) {
-                        val now = clock.instant()
-                        val updated = rewriteMetadata(latest) { values ->
-                            values["last_read_at"] = now.toString()
-                            values["read_count"] = ((values["read_count"]?.toIntOrNull() ?: 0) + 1).toString()
+        if (establishedUnitIdentity != null) {
+            val fingerprint = deriveCompatibilityFingerprint(image.model, image.identity, image.size)
+            if (fingerprint != null) {
+                val records = allMetadataRecordsOrNull()
+                if (records != null) {
+                    val automatic = records.filter { it.origin == BackupOrigin.RADIO_READ }
+                    val sequencesUnambiguous = automatic.all {
+                        it.metadataVersion >= 2 && it.sequence > 0L
+                    } && automatic.map { it.sequence }.distinct().size == automatic.size
+                    if (sequencesUnambiguous) {
+                        val latest = automatic
+                            .filter {
+                                it.unitIdentity == establishedUnitIdentity &&
+                                    it.compatibilityFingerprint() == fingerprint
+                            }
+                            .maxWithOrNull(compareBy<StoredBackup> { it.sequence })
+                        val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull()
+                        val latestInsideDirectory = latest != null &&
+                            canonicalDirectory != null &&
+                            runCatching {
+                                latest.imageFile.canonicalFile.parentFile == canonicalDirectory &&
+                                    latest.metadataFile.canonicalFile.parentFile == canonicalDirectory
+                            }.getOrDefault(false)
+                        if (latest != null && latestInsideDirectory) {
+                            val existing = runCatching { loadSavedBackup(latest) }.getOrNull()
+                            if (existing != null &&
+                                existing.model == image.model &&
+                                existing.size == image.size &&
+                                existing.sha256 == image.sha256 &&
+                                deriveCompatibilityFingerprint(existing.model, existing.identity, existing.size) == fingerprint
+                            ) {
+                                val now = clock.instant()
+                                val updated = rewriteMetadata(latest) { values ->
+                                    values["last_read_at"] = now.toString()
+                                    values["read_count"] = ((values["read_count"]?.toIntOrNull() ?: 0) + 1).toString()
+                                }
+                                return SavedBackup(
+                                    imageFile = updated.imageFile,
+                                    metadataFile = updated.metadataFile,
+                                    sha256 = updated.sha256,
+                                    reused = true,
+                                )
+                            }
                         }
-                        return SavedBackup(
-                            imageFile = updated.imageFile,
-                            metadataFile = updated.metadataFile,
-                            sha256 = updated.sha256,
-                            reused = true,
-                        )
                     }
                 }
             }
         }
-        return saveInternal(image, BackupOrigin.RADIO_READ, protected = true)
+        return saveInternal(
+            image,
+            BackupOrigin.RADIO_READ,
+            protected = true,
+            establishedUnitIdentity = establishedUnitIdentity,
+        )
     }
 
     private fun saveInternal(
         image: RadioImage,
         origin: BackupOrigin,
         protected: Boolean,
+        establishedUnitIdentity: EstablishedUnitIdentity? = null,
     ): SavedBackup {
         validateImageFormat(image)
         if (!directory.exists() && !directory.mkdirs()) {
@@ -255,6 +296,7 @@ class RadioBackupStore(
             "last_read_at" to if (origin == BackupOrigin.RADIO_READ) now.toString() else "",
             "read_count" to if (origin == BackupOrigin.RADIO_READ) "1" else "0",
             "sequence" to sequence.toString(),
+            "established_identity" to (establishedUnitIdentity?.token ?: ""),
         )
         try {
             temporaryImage.writeBytes(image.bytes)
@@ -546,6 +588,10 @@ class RadioBackupStore(
             lastReadAt = lastReadAt,
             readCount = values["read_count"]?.toIntOrNull() ?: if (origin == BackupOrigin.RADIO_READ) 1 else 0,
             sequence = values["sequence"]?.toLongOrNull() ?: 0L,
+            metadataVersion = values["metadata_version"]?.toIntOrNull() ?: 1,
+            unitIdentity = values["established_identity"]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw -> runCatching { EstablishedUnitIdentity.forTestOnly(raw) }.getOrNull() },
         )
     }
 
@@ -623,18 +669,25 @@ class RadioBackupStore(
     }
 
     private fun uniqueImageFile(baseName: String): File {
-        var candidate = File(directory, "$baseName.img")
+        var base = baseName
         var suffix = 1
-        while (candidate.exists()) {
-            candidate = File(directory, "$baseName-$suffix.img")
+        fun occupied(candidateBase: String): Boolean = listOf(
+            "$candidateBase.img",
+            "$candidateBase.txt",
+            "$candidateBase.img.tmp",
+            "$candidateBase.txt.tmp",
+        ).any { File(directory, it).exists() }
+        while (occupied(base)) {
+            base = "$baseName-$suffix"
             suffix++
         }
-        return candidate
+        return File(directory, "$base.img")
     }
 
     private fun backupHistoryAscending(): Comparator<StoredBackup> =
-        compareBy<StoredBackup> { it.savedAt ?: Instant.EPOCH }
+        compareBy<StoredBackup> { it.sequence > 0L }
             .thenBy { it.sequence }
+            .thenBy { it.savedAt ?: Instant.EPOCH }
             .thenBy { it.imageFile.name }
 
     private fun parseInstantOrNull(text: String?): Instant? =
