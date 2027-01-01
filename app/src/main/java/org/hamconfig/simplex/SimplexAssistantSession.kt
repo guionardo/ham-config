@@ -21,6 +21,7 @@ data class SimplexAssistantSessionState(
     val contextFingerprint: String = "",
     val queryFingerprint: String = "",
     val staleNotice: Boolean = false,
+    val candidateLimitReached: Boolean = false,
 ) {
     val hasResult: Boolean
         get() = manualResult != SimplexManualResult.Empty ||
@@ -115,7 +116,11 @@ object SimplexAssistantSessionController {
         if (loadMore) {
             if (!wasFresh) return sync(state, config, target)
             val cursor = state.page?.nextCursor
-            if (cursor == null || !SimplexAssistantLogic.canLoadMore(state.candidates, state.page)) {
+            val remaining = SimplexAssistantLogic.remainingCandidateCapacity(state.candidates)
+            if (cursor == null ||
+                remaining <= 0 ||
+                !SimplexAssistantLogic.canLoadMore(state.candidates, state.page)
+            ) {
                 return state
             }
             return when (
@@ -150,6 +155,10 @@ object SimplexAssistantSessionController {
                             staleNotice = true,
                         )
                     } else {
+                        val overflow = SimplexAssistantLogic.hasCandidateOverflow(
+                            state.candidates,
+                            nextPage,
+                        )
                         state.copy(
                             searchResult = result,
                             page = nextPage,
@@ -163,6 +172,7 @@ object SimplexAssistantSessionController {
                             contextFingerprint = context,
                             queryFingerprint = queryFp,
                             staleNotice = false,
+                            candidateLimitReached = overflow,
                         )
                     }
                 }
@@ -197,6 +207,10 @@ object SimplexAssistantSessionController {
                 contextFingerprint = context,
                 queryFingerprint = queryFp,
                 staleNotice = false,
+                candidateLimitReached = SimplexAssistantLogic.hasCandidateOverflow(
+                    emptyList(),
+                    result.page,
+                ),
             )
         }
     }
@@ -282,5 +296,6 @@ object SimplexAssistantSessionController {
             selection = null,
             selectedFrequencyHz = null,
             selectionToken = null,
+            candidateLimitReached = false,
         )
 }

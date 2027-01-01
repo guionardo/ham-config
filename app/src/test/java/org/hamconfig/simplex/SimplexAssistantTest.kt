@@ -676,4 +676,76 @@ class SimplexAssistantTest {
         assertFalse(base == SimplexAssistantLogic.contextFingerprint(config, radioChanged))
         assertFalse(base == SimplexAssistantLogic.contextFingerprint(config.copy(testFixture = false), currentTarget))
     }
+
+    @Test
+    fun searchEmptyPresentationDistinguishesFinalEmptyPageFromWholeEmptyAndPartial() {
+        val config = config()
+        val currentTarget = target()
+        val pageQuery = query(manual = "", start = "0.0011", end = "0.00156", step = 0.01)
+        var cursor: SimplexSearchCursor? = null
+        var accumulated = emptyList<SimplexCandidate>()
+        val pages = mutableListOf<CandidatePage>()
+        while (true) {
+            val result = SimplexAssistantLogic.search(
+                config = config,
+                target = currentTarget,
+                query = pageQuery,
+                locale = locale,
+                cursor = cursor,
+                pageSize = 5,
+                maxEvaluations = 40,
+            ) as SimplexSearchResult.Page
+            pages += result.page
+            accumulated = SimplexAssistantLogic.mergeCandidates(accumulated, result.page)
+            if (result.page.status == SearchStatus.COMPLETE) break
+            cursor = result.page.nextCursor
+        }
+        assertEquals(9, pages.size)
+        assertEquals(40, accumulated.size)
+        val finalPage = pages.last()
+        assertEquals(SearchStatus.COMPLETE, finalPage.status)
+        assertTrue(finalPage.candidates.isEmpty())
+        assertTrue(ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES in finalPage.reasons)
+        assertEquals(
+            SearchPageEmptyKind.FINAL_PAGE_EMPTY,
+            SimplexAssistantLogic.searchPageEmptyKind(accumulated, finalPage),
+        )
+        val displayedFinalReasons = SimplexAssistantLogic.pageReasonsForDisplay(accumulated, finalPage)
+        assertTrue(ReasonCode.SEARCH_COMPLETE in displayedFinalReasons)
+        assertFalse(ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES in displayedFinalReasons)
+
+        val completeEmpty = SimplexAssistantLogic.search(
+            config = config,
+            target = currentTarget,
+            query = query(manual = "", start = "0.0015", end = "0.00156", step = 0.01),
+            locale = locale,
+            pageSize = 10,
+            maxEvaluations = 40,
+        ) as SimplexSearchResult.Page
+        assertEquals(SearchStatus.COMPLETE, completeEmpty.page.status)
+        assertTrue(completeEmpty.page.candidates.isEmpty())
+        assertEquals(
+            SearchPageEmptyKind.WHOLE_SEARCH_EMPTY,
+            SimplexAssistantLogic.searchPageEmptyKind(emptyList(), completeEmpty.page),
+        )
+        assertTrue(
+            ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES in
+                SimplexAssistantLogic.pageReasonsForDisplay(emptyList(), completeEmpty.page),
+        )
+
+        val partial = SimplexAssistantLogic.search(
+            config = config,
+            target = currentTarget,
+            query = query(manual = "", start = "0.0015", end = "0.00153", step = 0.01),
+            locale = locale,
+            pageSize = 7,
+            maxEvaluations = 2,
+        ) as SimplexSearchResult.Page
+        assertEquals(SearchStatus.PARTIAL, partial.page.status)
+        assertTrue(partial.page.candidates.isEmpty())
+        assertEquals(
+            SearchPageEmptyKind.PARTIAL_EMPTY,
+            SimplexAssistantLogic.searchPageEmptyKind(emptyList(), partial.page),
+        )
+    }
 }

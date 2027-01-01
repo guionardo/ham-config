@@ -91,6 +91,7 @@
     <string name="simplex_block_conversion">Simplex conversion requires an explicit choice before applying.</string>
     <string name="simplex_search_empty_partial">No results in this step. Continue search</string>
     <string name="simplex_search_empty_complete">No eligible options for the selected criteria</string>
+    <string name="simplex_search_final_empty">No additional candidates were found in the remaining range. Search complete.</string>
     <string name="simplex_search_status_complete">Search complete</string>
     <string name="simplex_search_status_continuable">Search can continue</string>
     <string name="simplex_search_status_partial">Partial search result</string>

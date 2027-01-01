@@ -194,6 +194,19 @@ sealed interface SimplexSelectionResult {
     data class NotEligible(val evaluation: EvaluationResult) : SimplexSelectionResult
 }
 
+/**
+ * Page presentation is derived from the page plus the candidates accumulated
+ * from earlier pages. The engine reports page-scoped statuses; the UI must not
+ * present a final empty page as a whole-search empty result when earlier pages
+ * already produced eligible candidates.
+ */
+enum class SearchPageEmptyKind {
+    NONE,
+    PARTIAL_EMPTY,
+    WHOLE_SEARCH_EMPTY,
+    FINAL_PAGE_EMPTY,
+}
+
 data class SimplexApplicationPreview(
     val form: ChannelEditorForm,
     val channel: RadioChannel,
@@ -507,6 +520,14 @@ object SimplexAssistantLogic {
     ): List<SimplexCandidate> = (existing + page.candidates)
         .distinctBy { it.frequencyHz }
         .sortedBy { it.frequencyHz }
+        .take(MAX_ACCUMULATED_CANDIDATES)
+
+    fun hasCandidateOverflow(
+        existing: List<SimplexCandidate>,
+        page: CandidatePage,
+    ): Boolean = (existing + page.candidates)
+        .distinctBy { it.frequencyHz }
+        .size > MAX_ACCUMULATED_CANDIDATES
 
     fun canLoadMore(
         accumulated: List<SimplexCandidate>,
@@ -515,11 +536,43 @@ object SimplexAssistantLogic {
         accumulated.size < MAX_ACCUMULATED_CANDIDATES &&
         page.status in setOf(SearchStatus.CONTINUABLE, SearchStatus.PARTIAL)
 
+    fun remainingCandidateCapacity(accumulated: Collection<SimplexCandidate>): Int =
+        (MAX_ACCUMULATED_CANDIDATES - accumulated.size).coerceAtLeast(0)
+
     fun isCandidateListLimitReached(
         accumulated: List<SimplexCandidate>,
         page: CandidatePage?,
     ): Boolean = page?.nextCursor != null &&
         accumulated.size >= MAX_ACCUMULATED_CANDIDATES
+
+    fun searchPageEmptyKind(
+        accumulated: List<SimplexCandidate>,
+        page: CandidatePage,
+    ): SearchPageEmptyKind {
+        if (page.candidates.isNotEmpty()) return SearchPageEmptyKind.NONE
+        return when (page.status) {
+            SearchStatus.CONTINUABLE, SearchStatus.PARTIAL -> SearchPageEmptyKind.PARTIAL_EMPTY
+            SearchStatus.COMPLETE -> if (accumulated.isEmpty()) {
+                SearchPageEmptyKind.WHOLE_SEARCH_EMPTY
+            } else {
+                SearchPageEmptyKind.FINAL_PAGE_EMPTY
+            }
+            else -> SearchPageEmptyKind.NONE
+        }
+    }
+
+    /**
+     * The engine's SEARCH_NO_ELIGIBLE_CANDIDATES reason is page-scoped. Do not
+     * repeat it above candidates already accumulated from earlier pages.
+     */
+    fun pageReasonsForDisplay(
+        accumulated: List<SimplexCandidate>,
+        page: CandidatePage,
+    ): List<ReasonCode> = if (accumulated.isEmpty()) {
+        page.reasons
+    } else {
+        page.reasons.filterNot { it == ReasonCode.SEARCH_NO_ELIGIBLE_CANDIDATES }
+    }
 
     fun tokenFor(
         config: SimplexAssistantConfig,

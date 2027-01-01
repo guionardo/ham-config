@@ -84,6 +84,7 @@ import org.hamconfig.simplex.NormativeSummary
 import org.hamconfig.simplex.PolicySnapshot
 import org.hamconfig.simplex.ReasonCode
 import org.hamconfig.simplex.RuleDimension
+import org.hamconfig.simplex.SearchPageEmptyKind
 import org.hamconfig.simplex.SearchStatus
 import org.hamconfig.simplex.SimplexApplyBlock
 import org.hamconfig.simplex.SimplexApplicationPreview
@@ -1067,9 +1068,10 @@ private fun SimplexSearchPageCard(
     onLoadMore: () -> Unit,
 ) {
     val statusRes = simplexSearchStatusRes(page.status)
-    val emptyPartial = page.candidates.isEmpty() &&
-        page.status in setOf(SearchStatus.CONTINUABLE, SearchStatus.PARTIAL)
-    val limited = SimplexAssistantLogic.isCandidateListLimitReached(state.candidates, page)
+    val emptyKind = SimplexAssistantLogic.searchPageEmptyKind(state.candidates, page)
+    val emptyPartial = emptyKind == SearchPageEmptyKind.PARTIAL_EMPTY
+    val limited = state.candidateLimitReached ||
+        SimplexAssistantLogic.isCandidateListLimitReached(state.candidates, page)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1090,9 +1092,15 @@ private fun SimplexSearchPageCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (page.status == SearchStatus.COMPLETE && page.candidates.isEmpty()) {
+            if (emptyKind == SearchPageEmptyKind.WHOLE_SEARCH_EMPTY) {
                 Text(
                     text = stringResource(R.string.simplex_search_empty_complete),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (emptyKind == SearchPageEmptyKind.FINAL_PAGE_EMPTY) {
+                Text(
+                    text = stringResource(R.string.simplex_search_final_empty),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -1114,7 +1122,7 @@ private fun SimplexSearchPageCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            ReasonsList(reasons = page.reasons)
+            ReasonsList(reasons = SimplexAssistantLogic.pageReasonsForDisplay(state.candidates, page))
             if (limited) {
                 Text(
                     text = stringResource(

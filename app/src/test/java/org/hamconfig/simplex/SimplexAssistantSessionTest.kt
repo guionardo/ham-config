@@ -340,4 +340,64 @@ class SimplexAssistantSessionTest {
         )
     }
 
+    @Test
+    fun loadMoreBoundsRequestToRemainingCapacityAndReportsLimitWithoutExhaustion() {
+        val currentConfig = config()
+        val currentTarget = target()
+        val query = SimplexAssistantQuery(
+            mode = SimplexQueryMode.SEARCH,
+            rangeStartText = "0.0011",
+            rangeEndText = "0.0016",
+            tuningStepKhz = 0.01,
+        )
+        val first = SimplexAssistantSessionController.search(
+            SimplexAssistantSessionController.start(currentConfig, currentTarget, query),
+            currentConfig,
+            currentTarget,
+            locale,
+        )
+        val template = first.candidates.first()
+        val synthesized = List(SimplexAssistantLogic.MAX_ACCUMULATED_CANDIDATES - 1) { index ->
+            template.copy(frequencyHz = 100_000L + index * 10L)
+        }
+        var state = first.copy(candidates = synthesized)
+        assertEquals(49, state.candidates.size)
+        assertEquals(1, SimplexAssistantLogic.remainingCandidateCapacity(state.candidates))
+        assertTrue(SimplexAssistantLogic.canLoadMore(state.candidates, state.page))
+
+        state = SimplexAssistantSessionController.search(
+            state,
+            currentConfig,
+            currentTarget,
+            locale,
+            loadMore = true,
+        )
+        assertEquals(50, state.candidates.size)
+        assertEquals(50, state.candidates.map { it.frequencyHz }.distinct().size)
+        assertEquals(
+            state.candidates.map { it.frequencyHz }.sorted(),
+            state.candidates.map { it.frequencyHz },
+        )
+        val page = state.page
+        assertNotNull(page)
+        assertEquals(
+            listOf(1150L, 1160L, 1170L, 1180L, 1190L),
+            page!!.candidates.map { it.frequencyHz },
+        )
+        assertEquals(SearchStatus.CONTINUABLE, page.status)
+        assertNotNull(page.nextCursor)
+        assertTrue(state.candidateLimitReached)
+        assertFalse(SimplexAssistantLogic.canLoadMore(state.candidates, page))
+        assertTrue(SimplexAssistantLogic.isCandidateListLimitReached(state.candidates, page))
+
+        val withoutAdditionalRequest = SimplexAssistantSessionController.search(
+            state,
+            currentConfig,
+            currentTarget,
+            locale,
+            loadMore = true,
+        )
+        assertEquals(state, withoutAdditionalRequest)
+    }
+
 }

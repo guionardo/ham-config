@@ -91,6 +91,7 @@
     <string name="simplex_block_conversion">A conversão para simplex exige uma escolha explícita antes de aplicar.</string>
     <string name="simplex_search_empty_partial">Nenhum resultado nesta etapa. Continuar busca</string>
     <string name="simplex_search_empty_complete">Nenhuma opção elegível nos critérios selecionados</string>
+    <string name="simplex_search_final_empty">Nenhum candidato adicional foi encontrado no restante da faixa. Busca concluída.</string>
     <string name="simplex_search_status_complete">Busca concluída</string>
     <string name="simplex_search_status_continuable">A busca pode continuar</string>
     <string name="simplex_search_status_partial">Resultado parcial da busca</string>
