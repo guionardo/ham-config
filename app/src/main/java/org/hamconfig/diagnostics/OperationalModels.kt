@@ -1,6 +1,7 @@
 package org.hamconfig.diagnostics
 
 import org.hamconfig.config.ChannelEditorForm
+import org.hamconfig.config.ConfigurationDiff
 import org.hamconfig.config.RadioChannel
 import org.hamconfig.radio.BackupOrigin
 import org.hamconfig.radio.BackupSourceBinding
@@ -82,6 +83,7 @@ data class WriteConfirmation(
     val deviceId: Int,
     val source: BackupSourceBinding,
     val sourceRevision: Long,
+    val review: ConfigurationDiff? = null,
 )
 
 enum class RecoveryAction {

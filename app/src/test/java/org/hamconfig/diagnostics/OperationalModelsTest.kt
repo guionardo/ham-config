@@ -156,6 +156,12 @@ class OperationalModelsTest {
         )
         assertTrue(doneCallback.isBusy)
         assertFalse(doneCallback.phase == OperationPhase.VERIFIED)
+        val mismatch = OperationTransitions.failed(doneCallback, 22, "Read-back mismatch", recoveryRequired = true)
+        assertEquals(OperationPhase.RECOVERY_REQUIRED, mismatch.phase)
+        assertTrue(mismatch.error)
+        assertFalse(mismatch.isBusy)
+        assertEquals("Read-back mismatch", mismatch.message)
+
         val verified = OperationTransitions.verified(doneCallback, 22, "Write verified")
         assertEquals(OperationPhase.VERIFIED, verified.phase)
         assertFalse(verified.error)

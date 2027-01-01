@@ -10,7 +10,6 @@
     <string name="action_loopback">Loopback test</string>
     <string name="action_read_radio">Read radio and save backup</string>
     <string name="action_write_backup">Write backup to radio…</string>
-    <string name="action_confirm_write">Write to radio</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_retry">Retry</string>
 
@@ -52,8 +51,6 @@
     <string name="radio_model_hint">Select the radio family connected to the cable before reading. Choose Baofeng UV-5R for UV-5R, UV-5RA, and UV-S9 units.</string>
     <string name="radio_read_hint">Switch the radio on, connect it to the programming cable, select a working channel, then read. The app identifies the radio, validates the image, and saves a complete backup; it does not write to the radio.</string>
     <string name="write_hint">Restores the saved image to the connected radio and verifies it by reading it back. Keep the radio connected until finished.</string>
-    <string name="write_confirm_title">Overwrite radio configuration?</string>
-    <string name="write_confirm_message">Writing can overwrite the radio\'s configuration. If the cable is disconnected or the radio powers off during the write, the radio may become unusable.\n\nOnly continue for %1$s (%2$s) with backup %3$s, and do not disconnect the radio until verification finishes.</string>
     <string name="transport_idle">No transport check performed yet. Grant USB permission, then open the port.</string>
 
     <string name="msg_waiting_permission">Waiting for USB permission…</string>
@@ -138,9 +135,6 @@
     <string name="msg_config_invalid">Configuration invalid: %1$s</string>
     <string name="msg_config_discarded">Configuration changes discarded.</string>
     <string name="msg_config_apply_before_write">Save or discard the local configuration draft before writing to the radio.</string>
-    <string name="msg_csv_importing">Importing CSV…</string>
-    <string name="msg_csv_imported">Imported %1$d channels from CSV. Apply or discard changes before writing.</string>
-    <string name="msg_csv_import_failed">CSV import failed: %1$s</string>
     <string name="msg_csv_exporting">Exporting CSV…</string>
     <string name="msg_csv_exported">Exported %1$d channels to CSV.</string>
     <string name="msg_csv_export_failed">CSV export failed: %1$s</string>
@@ -242,7 +236,6 @@
     <string name="draft_prompt_title">Unsaved configuration draft</string>
     <string name="draft_prompt_read">Reading a radio will replace the unsaved draft. Save the draft as a new local image, discard it, or cancel.</string>
     <string name="draft_prompt_open_backup">Opening %1$s will replace the unsaved draft. Save the draft as a new local image, discard it, or cancel.</string>
-    <string name="draft_prompt_import_csv">Importing CSV will replace the unsaved draft: channels come from the CSV and other draft edits, including settings, are discarded. Save the draft as a new local image, discard it, or cancel.</string>
     <string name="action_save_draft">Save draft</string>
     <string name="action_discard_and_continue">Discard and continue</string>
     <string name="action_keep_draft">Cancel</string>
