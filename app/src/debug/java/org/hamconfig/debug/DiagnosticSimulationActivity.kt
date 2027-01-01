@@ -33,6 +33,7 @@ import org.hamconfig.config.withSettingValue
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.CableReadiness
 import org.hamconfig.diagnostics.ChannelEditorSession
+import org.hamconfig.diagnostics.ChannelSaveResult
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.diagnostics.DraftDecisionPrompt
 import org.hamconfig.diagnostics.DraftJournalIssue
@@ -65,7 +66,15 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val scenario = intent.getStringExtra(EXTRA_SCENARIO) ?: SCENARIO_DISCONNECTED
-        val interactive = scenario == SCENARIO_GUIDE || scenario == SCENARIO_RT85
+        val assistantScenario = scenario.startsWith("simplex-assistant")
+        val interactive = scenario == SCENARIO_GUIDE || scenario == SCENARIO_RT85 || assistantScenario
+        val simplexEnvironment = when {
+            scenario == SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE ||
+                scenario == SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE_EDITOR ->
+                SimplexDebugFixture.unavailableEnvironment()
+            assistantScenario -> SimplexDebugFixture.environment()
+            else -> null
+        }
         setContent {
             var state by remember { mutableStateOf(simulatedState(scenario)) }
             fun edit(configuration: RadioConfiguration) {
@@ -140,11 +149,56 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                                 is ChannelSaveOutcome.Rejected -> false
                                 is ChannelSaveOutcome.Saved -> {
                                     edit(result.configuration)
+                                    state = state.copy(channelEditor = null)
                                     true
                                 }
                             }
                         }
                     },
+                    onSaveChannelDetailed = { original, channel ->
+                        val current = state.configuration
+                        if (!interactive || current == null) {
+                            ChannelSaveResult.BLOCKED
+                        } else {
+                            when (val result = ChannelListRules.saveChannel(current, original, channel)) {
+                                is ChannelSaveOutcome.Rejected -> ChannelSaveResult.REJECTED
+                                is ChannelSaveOutcome.Saved -> {
+                                    edit(result.configuration)
+                                    state = state.copy(channelEditor = null)
+                                    ChannelSaveResult.PERSISTED
+                                }
+                            }
+                        }
+                    },
+                    onApplySimplexPreview = { original, initialChannel, initialForm, form ->
+                        val current = state.configuration
+                        if (!interactive || current == null) {
+                            false
+                        } else {
+                            val session = state.channelEditor
+                            when {
+                                session != null && session.originalLocation == original -> {
+                                    state = state.copy(channelEditor = session.copy(form = form))
+                                    true
+                                }
+                                session == null && original == null -> {
+                                    state = state.copy(
+                                        channelEditor = ChannelEditorSession(
+                                            originalLocation = null,
+                                            initialChannel = initialChannel,
+                                            form = form,
+                                            initialForm = initialForm,
+                                        ),
+                                    )
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                    },
+                    simplexEnvironment = simplexEnvironment,
+                    initialSimplexAssistantOpen = assistantScenario &&
+                        scenario != SCENARIO_SIMPLEX_ASSISTANT_ENTRY,
                     onDuplicateChannel = { false },
                     onDeleteChannel = { false },
                     onUpdateSetting = { id, value ->
@@ -158,7 +212,9 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     initialTab = when {
                         scenario == SCENARIO_RT85 -> "settings"
                         scenario.startsWith("backups") -> "backups"
-                        scenario.startsWith("channels") || scenario.startsWith("channel-editor") -> "channels"
+                        scenario.startsWith("channels") ||
+                            scenario.startsWith("channel-editor") ||
+                            assistantScenario -> "channels"
                         else -> "radio"
                     },
                 )
@@ -371,6 +427,66 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                         ),
                         initialForm = form,
                     ),
+                )
+            }
+            SCENARIO_SIMPLEX_ASSISTANT_ENTRY,
+            SCENARIO_SIMPLEX_ASSISTANT,
+            SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE -> {
+                val configuration = SimplexDebugFixture.configuration()
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
+                )
+            }
+            SCENARIO_SIMPLEX_ASSISTANT_EDITOR,
+            SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE_EDITOR -> {
+                val configuration = SimplexDebugFixture.configuration()
+                val channel = configuration.channelByLocation.getValue(0)
+                val form = ChannelEditorForm.fromChannel(channel, configuration.capabilities)
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
+                    channelEditor = ChannelEditorSession(
+                        originalLocation = 0,
+                        initialChannel = channel,
+                        form = form,
+                        initialForm = form,
+                    ),
+                )
+            }
+            SCENARIO_SIMPLEX_ASSISTANT_CONVERSION -> {
+                val configuration = SimplexDebugFixture.configuration()
+                val channel = configuration.channelByLocation.getValue(5)
+                val form = ChannelEditorForm.fromChannel(channel, configuration.capabilities)
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
+                    channelEditor = ChannelEditorSession(
+                        originalLocation = 5,
+                        initialChannel = channel,
+                        form = form,
+                        initialForm = form,
+                    ),
+                )
+            }
+            SCENARIO_SIMPLEX_ASSISTANT_FULL -> {
+                val fixture = SimplexDebugFixture.configuration()
+                val template = fixture.channels.first()
+                val configuration = fixture.copy(
+                    channels = fixture.capabilities.locationRange.map { location ->
+                        template.copy(
+                            location = location,
+                            name = "T$location",
+                        )
+                    },
+                )
+                base.copy(
+                    configuration = configuration,
+                    configDirty = true,
+                    localImage = base.localImage.copy(hasDraft = true),
                 )
             }
             SCENARIO_BACKUPS_LIST,
@@ -690,5 +806,12 @@ class DiagnosticSimulationActivity : ComponentActivity() {
         private const val SCENARIO_BACKUPS_UNPROTECT = "backups-unprotect"
         private const val SCENARIO_BACKUPS_DELETE_CONFIRM = "backups-delete-confirm"
         private const val SCENARIO_BACKUPS_RENAME = "backups-rename"
+        private const val SCENARIO_SIMPLEX_ASSISTANT_ENTRY = "simplex-assistant-entry"
+        private const val SCENARIO_SIMPLEX_ASSISTANT = "simplex-assistant"
+        private const val SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE = "simplex-assistant-unavailable"
+        private const val SCENARIO_SIMPLEX_ASSISTANT_EDITOR = "simplex-assistant-editor"
+        private const val SCENARIO_SIMPLEX_ASSISTANT_UNAVAILABLE_EDITOR = "simplex-assistant-unavailable-editor"
+        private const val SCENARIO_SIMPLEX_ASSISTANT_CONVERSION = "simplex-assistant-conversion"
+        private const val SCENARIO_SIMPLEX_ASSISTANT_FULL = "simplex-assistant-full"
     }
 }

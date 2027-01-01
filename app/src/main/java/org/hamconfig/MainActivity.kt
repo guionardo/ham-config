@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
                     onUpdateChannelEditorForm = viewModel::updateChannelEditorForm,
                     onCloseChannelEditor = viewModel::closeChannelEditor,
                     onSaveChannel = viewModel::saveChannel,
+                    onSaveChannelDetailed = viewModel::saveChannelDetailed,
+                    onApplySimplexPreview = viewModel::applySimplexPreview,
                     onDuplicateChannel = viewModel::duplicateChannel,
                     onDeleteChannel = viewModel::deleteChannel,
                     onUpdateSetting = viewModel::updateSetting,

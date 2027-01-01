@@ -201,6 +201,26 @@ class OperationalModelsTest {
     }
 
     @Test
+    fun `channel save outcomes preserve persisted unsaved and rejected journal semantics`() {
+        assertEquals(
+            ChannelSaveResult.PERSISTED,
+            draftEditOutcomeToChannelSaveResult(DraftEditOutcome.Persisted),
+        )
+        assertEquals(
+            ChannelSaveResult.UNSAVED,
+            draftEditOutcomeToChannelSaveResult(DraftEditOutcome.Unsaved(java.io.IOException("storage unavailable"))),
+        )
+        assertEquals(
+            ChannelSaveResult.REJECTED,
+            draftEditOutcomeToChannelSaveResult(DraftEditOutcome.Rejected(java.io.IOException("denied"))),
+        )
+        assertEquals(ChannelSaveResult.PERSISTED, ChannelSaveResult.valueOf("PERSISTED"))
+        assertEquals(ChannelSaveResult.UNSAVED, ChannelSaveResult.valueOf("UNSAVED"))
+        assertEquals(ChannelSaveResult.REJECTED, ChannelSaveResult.valueOf("REJECTED"))
+        assertEquals(ChannelSaveResult.BLOCKED, ChannelSaveResult.valueOf("BLOCKED"))
+    }
+
+    @Test
     fun `operation transitions expose progress only from the active token`() {
         val started = OperationTransitions.begin(OperationPhase.READING, "Reading", token = 7)
         assertTrue(started.isBusy)

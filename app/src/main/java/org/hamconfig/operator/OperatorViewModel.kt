@@ -29,13 +29,43 @@ internal class OperatorViewModel(
     var form by mutableStateOf<OperatorForm?>(null)
         private set
 
+    /**
+     * Last successfully loaded or saved local declaration, projected to the
+     * simplex assistant contract by the UI. Never contains callsign or profile id.
+     */
+    var profile by mutableStateOf<OperatorProfile?>(null)
+        private set
+
+    var profileLoaded by mutableStateOf(false)
+        private set
+
+    fun refreshProfile() {
+        viewModelScope.launch {
+            val result = withContext(io) { store.load() }
+            result.fold(
+                onSuccess = { profile = it },
+                onFailure = { profile = null },
+            )
+            profileLoaded = true
+        }
+    }
+
     fun open() {
         if (form?.busy == true) return
         form = OperatorForm(busy = true)
         viewModelScope.launch {
-            form = withContext(io) { store.load() }.fold(
-                onSuccess = { OperatorForm(saved = it) },
-                onFailure = { OperatorForm(unreadable = true) },
+            val result = withContext(io) { store.load() }
+            result.fold(
+                onSuccess = {
+                    profile = it
+                    profileLoaded = true
+                    form = OperatorForm(saved = it)
+                },
+                onFailure = {
+                    profile = null
+                    profileLoaded = true
+                    form = OperatorForm(unreadable = true)
+                },
             )
         }
     }
@@ -87,10 +117,21 @@ internal class OperatorViewModel(
         form = current.copy(busy = true, failed = false)
         viewModelScope.launch {
             val result = withContext(io) {
-                if (current.confirmingClear) store.clear()
-                else store.save(current.draft.confirm(current.saved, today()))
+                if (current.confirmingClear) {
+                    store.clear().map { null as OperatorProfile? }
+                } else {
+                    val candidate = current.draft.confirm(current.saved, today())
+                    store.save(candidate).map { candidate }
+                }
             }
-            form = if (result.isSuccess) null else current.copy(failed = true)
+            result.fold(
+                onSuccess = { saved ->
+                    profile = saved
+                    profileLoaded = true
+                    form = null
+                },
+                onFailure = { form = current.copy(failed = true) },
+            )
         }
     }
 }

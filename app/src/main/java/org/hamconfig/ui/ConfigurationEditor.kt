@@ -164,6 +164,7 @@ fun EditorChannelsHeader(
     busy: Boolean,
     onAddChannel: () -> Unit,
     onAddRepeater: () -> Unit,
+    onOpenSimplexAssistant: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -199,6 +200,15 @@ fun EditorChannelsHeader(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.action_add_repeater))
+        }
+        if (onOpenSimplexAssistant != null) {
+            OutlinedButton(
+                onClick = onOpenSimplexAssistant,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.action_simplex_assistant))
+            }
         }
     }
 }

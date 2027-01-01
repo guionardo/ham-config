@@ -1545,14 +1545,26 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(channelEditor = null) }
     }
 
-    fun saveChannel(originalLocation: Int?, channel: RadioChannel): Boolean {
+    fun saveChannel(originalLocation: Int?, channel: RadioChannel): Boolean = when (
+        saveChannelDetailed(originalLocation, channel)
+    ) {
+        ChannelSaveResult.PERSISTED, ChannelSaveResult.UNSAVED -> true
+        ChannelSaveResult.REJECTED, ChannelSaveResult.BLOCKED -> false
+    }
+
+    /**
+     * Same commit path and guards as [saveChannel], but preserves the existing
+     * journal outcome so callers never present an in-memory Unsaved edit as
+     * durable. [saveChannel] retains its historical Boolean contract.
+     */
+    fun saveChannelDetailed(originalLocation: Int?, channel: RadioChannel): ChannelSaveResult {
         val state = _uiState.value
         val configuration = state.configuration ?: run {
             setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
-            return false
+            return ChannelSaveResult.BLOCKED
         }
-        if (state.operation.isBusy) return false
-        if (!ensureDraftJournalWritable()) return false
+        if (state.operation.isBusy) return ChannelSaveResult.BLOCKED
+        if (!ensureDraftJournalWritable()) return ChannelSaveResult.BLOCKED
         return when (val result = ChannelListRules.saveChannel(configuration, originalLocation, channel)) {
             is ChannelSaveOutcome.Saved -> {
                 val outcome = commitDraftEdit(result.configuration) {
@@ -1570,7 +1582,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                         )
                     }
                 }
-                handleDraftEditOutcome(outcome)
+                val accepted = handleDraftEditOutcome(outcome)
+                val result = draftEditOutcomeToChannelSaveResult(outcome)
+                if (!accepted) ChannelSaveResult.REJECTED else result
             }
             is ChannelSaveOutcome.Rejected -> {
                 setNotice(
@@ -1580,9 +1594,47 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     ),
                     isError = true,
                 )
-                false
+                ChannelSaveResult.REJECTED
             }
         }
+    }
+
+    /**
+     * Applies an explicit assistant frequency proposal to the existing channel
+     * editor session without saving. No configuration, backup, journal marker
+     * or physical radio state is mutated; the user still reviews and saves from
+     * the contextual editor through the normal journal path.
+     */
+    fun applySimplexPreview(
+        originalLocation: Int?,
+        initialChannel: RadioChannel,
+        initialForm: ChannelEditorForm,
+        form: ChannelEditorForm,
+    ): Boolean {
+        if (_uiState.value.configuration == null || _uiState.value.operation.isBusy) return false
+        var applied = false
+        _uiState.update { state ->
+            val session = state.channelEditor
+            when {
+                session != null && session.originalLocation == originalLocation -> {
+                    applied = true
+                    state.copy(channelEditor = session.copy(form = form))
+                }
+                session == null && originalLocation == null -> {
+                    applied = true
+                    state.copy(
+                        channelEditor = ChannelEditorSession(
+                            originalLocation = null,
+                            initialChannel = initialChannel,
+                            form = form,
+                            initialForm = initialForm,
+                        ),
+                    )
+                }
+                else -> state
+            }
+        }
+        return applied
     }
 
     fun duplicateChannel(sourceChannel: RadioChannel): Boolean {

@@ -235,6 +235,7 @@ fun ChannelEditorScreen(
     onDuplicate: (RadioChannel) -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSimplexAssistant: (() -> Unit)? = null,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val capabilities = configuration.capabilities
@@ -319,6 +320,15 @@ fun ChannelEditorScreen(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
+            }
+            if (onOpenSimplexAssistant != null) {
+                OutlinedButton(
+                    onClick = onOpenSimplexAssistant,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.action_simplex_assistant))
+                }
             }
 
             Card(modifier = Modifier.fillMaxWidth()) {

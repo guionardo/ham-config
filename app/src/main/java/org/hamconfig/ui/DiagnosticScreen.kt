@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
@@ -56,6 +57,7 @@ import org.hamconfig.config.ChannelListRules
 import org.hamconfig.config.ChannelSort
 import org.hamconfig.config.RadioChannel
 import org.hamconfig.diagnostics.BackupSummary
+import org.hamconfig.diagnostics.ChannelSaveResult
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.diagnostics.CableReadiness
 import org.hamconfig.diagnostics.DraftDecision
@@ -63,6 +65,8 @@ import org.hamconfig.diagnostics.OperationalRules
 import org.hamconfig.diagnostics.RecoveryAction
 import org.hamconfig.radio.RadioModel
 import org.hamconfig.radio.StoredBackup
+import org.hamconfig.simplex.SimplexAssistantEnvironment
+import org.hamconfig.simplex.SimplexProductionAssistant
 import org.hamconfig.usb.UsbDeviceSummary
 
 @Composable
@@ -105,8 +109,21 @@ fun DiagnosticScreen(
     onDeleteChannel: (Int) -> Boolean,
     onUpdateSetting: (String, Int) -> Unit,
     onRefreshGridLocator: () -> Unit,
+    onSaveChannelDetailed: ((Int?, RadioChannel) -> ChannelSaveResult)? = null,
+    onApplySimplexPreview: ((Int?, RadioChannel, ChannelEditorForm, ChannelEditorForm) -> Boolean)? = null,
+    simplexEnvironment: SimplexAssistantEnvironment? = null,
+    initialSimplexAssistantOpen: Boolean = false,
     initialTab: String = "radio",
 ) {
+    val locale = LocalConfiguration.current.locales[0]
+    val assistantEnvironment = simplexEnvironment ?: remember {
+        SimplexProductionAssistant.environment()
+    }
+    val simplexOperatorAccess = rememberSimplexOperatorAccess(
+        fixedContext = assistantEnvironment.fixedOperator,
+        fixedTestContext = assistantEnvironment.fixedOperator != null,
+        setupEnabled = assistantEnvironment.profileSetupEnabled,
+    )
     var selectedTab by rememberSaveable { mutableStateOf(tabFromKey(initialTab)) }
     val radioScrollState = rememberScrollState()
     val editorListState = rememberLazyGridState()
@@ -114,6 +131,8 @@ fun DiagnosticScreen(
     val diagnosticsScrollState = rememberScrollState()
     val aboutScrollState = rememberScrollState()
     var showRepeaterHelper by rememberSaveable { mutableStateOf(false) }
+    var showSimplexAssistant by rememberSaveable { mutableStateOf(initialSimplexAssistantOpen) }
+    var channelSaveResult by remember { mutableStateOf<ChannelSaveResult?>(null) }
     var channelQuery by rememberSaveable { mutableStateOf("") }
     var channelFilterName by rememberSaveable { mutableStateOf(ChannelFilter.ALL.name) }
     var channelSortName by rememberSaveable { mutableStateOf(ChannelSort.POSITION.name) }
@@ -123,6 +142,23 @@ fun DiagnosticScreen(
     val channelFilter = ChannelFilter.valueOf(channelFilterName)
     val channelSort = ChannelSort.valueOf(channelSortName)
     val editorSession = state.channelEditor
+
+    fun saveChannelWithOutcome(originalLocation: Int?, channel: RadioChannel): ChannelSaveResult {
+        val detailed = onSaveChannelDetailed
+        if (detailed == null) {
+            // Historical Boolean callback cannot distinguish in-memory Unsaved
+            // from persisted drafts; never show a durable-save banner for it.
+            channelSaveResult = null
+            return if (onSaveChannel(originalLocation, channel)) {
+                ChannelSaveResult.UNSAVED
+            } else {
+                ChannelSaveResult.REJECTED
+            }
+        }
+        val result = detailed(originalLocation, channel)
+        channelSaveResult = result
+        return result
+    }
 
     fun requestEditorExit(targetTab: AppTab? = null) {
         val session = state.channelEditor
@@ -159,12 +195,17 @@ fun DiagnosticScreen(
             }
         },
         globalStatus = {
-            GlobalStatus(
-                state = state,
-                showNotice = selectedTab != AppTab.ABOUT,
-                onRetryDraftPersistence = onRetryDraftPersistence,
-                onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                channelSaveResult?.let { result ->
+                    ChannelSaveOutcomeBanner(result)
+                }
+                GlobalStatus(
+                    state = state,
+                    showNotice = selectedTab != AppTab.ABOUT,
+                    onRetryDraftPersistence = onRetryDraftPersistence,
+                    onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
+                )
+            }
         },
     ) { modifier ->
         when (selectedTab) {
@@ -197,10 +238,13 @@ fun DiagnosticScreen(
                         form = editorSession.form,
                         originalLocation = editorSession.originalLocation,
                         busy = state.busy,
-                        onFormChange = onUpdateChannelEditorForm,
+                        onFormChange = { form ->
+                            channelSaveResult = null
+                            onUpdateChannelEditorForm(form)
+                        },
                         onBack = { requestEditorExit() },
                         onSave = { candidate ->
-                            onSaveChannel(editorSession.originalLocation, candidate)
+                            saveChannelWithOutcome(editorSession.originalLocation, candidate)
                         },
                         onDuplicate = { candidate ->
                             if (onDuplicateChannel(candidate)) onCloseChannelEditor()
@@ -211,6 +255,7 @@ fun DiagnosticScreen(
                             }
                         },
                         modifier = modifier,
+                        onOpenSimplexAssistant = { showSimplexAssistant = true },
                     )
                 } else {
                     EditorTabContent(
@@ -229,15 +274,20 @@ fun DiagnosticScreen(
                         onExportCsv = onExportCsv,
                         onApplyConfiguration = onApplyConfiguration,
                         onDiscardConfiguration = onDiscardConfiguration,
-                        onEditChannel = { channel -> onOpenChannelEditor(channel, channel.location) },
+                        onEditChannel = { channel ->
+                            channelSaveResult = null
+                            onOpenChannelEditor(channel, channel.location)
+                        },
                         onAddChannel = {
                             configuration?.let { current ->
                                 ChannelListRules.defaultChannel(current)?.let { channel ->
+                                    channelSaveResult = null
                                     onOpenChannelEditor(channel, null)
                                 }
                             }
                         },
                         onAddRepeater = { showRepeaterHelper = true },
+                        onOpenSimplexAssistant = { showSimplexAssistant = true },
                         onOpenRadio = { selectedTab = AppTab.RADIO },
                         onOpenBackups = { selectedTab = AppTab.BACKUPS },
                         listState = editorListState,
@@ -307,7 +357,47 @@ fun DiagnosticScreen(
                 onRefreshGridLocator = onRefreshGridLocator,
                 onDismiss = { showRepeaterHelper = false },
                 onSave = { channel ->
-                    if (onSaveChannel(null, channel)) showRepeaterHelper = false
+                    val result = saveChannelWithOutcome(null, channel)
+                    if (result == ChannelSaveResult.PERSISTED || result == ChannelSaveResult.UNSAVED) {
+                        showRepeaterHelper = false
+                    }
+                },
+            )
+        }
+    }
+
+    if (showSimplexAssistant) {
+        if (configuration == null) {
+            showSimplexAssistant = false
+        } else {
+            val assistantTarget = simplexAssistantTarget(
+                configuration = configuration,
+                sourceRevision = state.localImage.sourceRevision,
+                sourceSha256 = state.localImage.sourceSha256,
+                sourceFileName = state.localImage.sourceFileName,
+                editor = state.channelEditor,
+                locale = locale,
+            )
+            SimplexAssistantHost(
+                target = assistantTarget,
+                environment = assistantEnvironment,
+                operatorAccess = simplexOperatorAccess,
+                locale = locale,
+                busy = state.busy,
+                onDismiss = { showSimplexAssistant = false },
+                onApplyPreview = { preview ->
+                    val apply = onApplySimplexPreview
+                    val applied = apply != null && apply(
+                        preview.originalLocation,
+                        assistantTarget.capturedInitialChannel ?: preview.channel,
+                        assistantTarget.baseForm,
+                        preview.form,
+                    )
+                    if (applied) {
+                        channelSaveResult = null
+                        showSimplexAssistant = false
+                    }
+                    applied
                 },
             )
         }
@@ -1002,6 +1092,7 @@ private fun EditorTabContent(
     onEditChannel: (RadioChannel) -> Unit,
     onAddChannel: () -> Unit,
     onAddRepeater: () -> Unit,
+    onOpenSimplexAssistant: () -> Unit,
     onOpenRadio: () -> Unit,
     onOpenBackups: () -> Unit,
     listState: LazyGridState,
@@ -1056,6 +1147,7 @@ private fun EditorTabContent(
                 busy = state.busy,
                 onAddChannel = onAddChannel,
                 onAddRepeater = onAddRepeater,
+                onOpenSimplexAssistant = onOpenSimplexAssistant,
             )
         }
         if (channels.isNotEmpty()) {
@@ -1288,6 +1380,21 @@ private fun DiagnosticsTabContent(
             )
         }
     }
+}
+
+@Composable
+private fun ChannelSaveOutcomeBanner(result: ChannelSaveResult) {
+    val (messageRes, isError) = when (result) {
+        ChannelSaveResult.PERSISTED -> R.string.simplex_channel_save_persisted to false
+        ChannelSaveResult.UNSAVED -> R.string.simplex_channel_save_unsaved to true
+        ChannelSaveResult.REJECTED -> R.string.simplex_channel_save_rejected to true
+        ChannelSaveResult.BLOCKED -> R.string.simplex_channel_save_blocked to true
+    }
+    StatusBanner(
+        message = stringResource(messageRes),
+        isError = isError,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    )
 }
 
 @Composable
