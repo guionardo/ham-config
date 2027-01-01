@@ -1901,11 +1901,8 @@ object SimplexEngine {
         val value = BigInteger.valueOf(grid.originHz)
             .add(index.multiply(BigInteger.valueOf(grid.stepHz)))
         if (value < BigInteger.ONE || value > BigInteger.valueOf(Long.MAX_VALUE)) return null
-        return try {
-            value.longValueExact()
-        } catch (_: ArithmeticException) {
-            null
-        }
+        // BigInteger.longValueExact() is unavailable before Android API 33.
+        return value.toLong()
     }
 
     private fun isOnGrid(grid: SearchGrid, frequencyHz: Long): Boolean {
