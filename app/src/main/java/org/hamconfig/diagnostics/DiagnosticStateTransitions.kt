@@ -24,6 +24,8 @@ object DiagnosticStateTransitions {
             notice = StatusNotice(notice),
             lastBackup = summary,
             configuration = configuration,
+            reviewSource = configuration,
+            importPreview = null,
             configDirty = false,
             localImage = LocalImageState(
                 hasSource = true,
@@ -44,6 +46,7 @@ object DiagnosticStateTransitions {
         notice: String,
     ): DiagnosticUiState = state.copy(
         configuration = configuration,
+        importPreview = null,
         configDirty = false,
         localImage = state.localImage.copy(hasSource = true, hasDraft = false, recoveredDraft = false),
         notice = StatusNotice(notice),

@@ -58,6 +58,8 @@ import org.hamconfig.config.RadioChannel
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.DiagnosticUiState
 import org.hamconfig.diagnostics.CableReadiness
+import org.hamconfig.diagnostics.CsvImportMode
+import org.hamconfig.diagnostics.CsvImportPreview
 import org.hamconfig.diagnostics.DraftDecision
 import org.hamconfig.diagnostics.OperationalRules
 import org.hamconfig.diagnostics.RecoveryAction
@@ -106,8 +108,10 @@ fun DiagnosticScreen(
     onUpdateSetting: (String, Int) -> Unit,
     onRefreshGridLocator: () -> Unit,
     initialTab: String = "radio",
+    onFinishCsvPreview: (CsvImportPreview, CsvImportMode?) -> Unit = { _, _ -> },
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(tabFromKey(initialTab)) }
+    var reviewDraft by rememberSaveable(state.localImage.sourceRevision) { mutableStateOf(false) }
     val radioScrollState = rememberScrollState()
     val editorListState = rememberLazyGridState()
     val settingsScrollState = rememberScrollState()
@@ -227,7 +231,7 @@ fun DiagnosticScreen(
                         onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
                         onImportCsv = onImportCsv,
                         onExportCsv = onExportCsv,
-                        onApplyConfiguration = onApplyConfiguration,
+                        onApplyConfiguration = { reviewDraft = true },
                         onDiscardConfiguration = onDiscardConfiguration,
                         onEditChannel = { channel -> onOpenChannelEditor(channel, channel.location) },
                         onAddChannel = {
@@ -251,7 +255,7 @@ fun DiagnosticScreen(
                 onDiscardUnresolvedDraftJournal = onDiscardUnresolvedDraftJournal,
                 onImportCsv = onImportCsv,
                 onExportCsv = onExportCsv,
-                onApplyConfiguration = onApplyConfiguration,
+                onApplyConfiguration = { reviewDraft = true },
                 onDiscardConfiguration = onDiscardConfiguration,
                 onUpdateSetting = onUpdateSetting,
                 onOpenRadio = { selectedTab = AppTab.RADIO },
@@ -347,38 +351,30 @@ fun DiagnosticScreen(
         )
     }
 
+    state.importPreview?.let { preview ->
+        CsvPreviewDialog(preview, state.simulated) { mode -> onFinishCsvPreview(preview, mode) }
+    }
+
+    if (reviewDraft && state.configDirty && configuration != null && !state.busy) {
+        DraftReviewDialog(
+            source = state.reviewSource,
+            candidate = configuration,
+            simulated = state.simulated,
+            onDismiss = { reviewDraft = false },
+            onSave = {
+                reviewDraft = false
+                onApplyConfiguration()
+            },
+        )
+    }
+
     state.writeConfirmation?.let { confirmation ->
-        AlertDialog(
-            onDismissRequest = {
-                if (!state.busy) onCancelWriteConfirmation()
-            },
-            title = { Text(stringResource(R.string.write_confirm_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.write_confirm_message,
-                        confirmation.source.model.displayName,
-                        confirmation.source.firmwareLabel,
-                        confirmation.source.imageFileName,
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { onConfirmWrite(confirmation.id) },
-                    enabled = !state.busy,
-                ) {
-                    Text(stringResource(R.string.action_confirm_write))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = onCancelWriteConfirmation,
-                    enabled = !state.busy,
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+        WriteReviewDialog(
+            confirmation = confirmation,
+            simulated = state.simulated,
+            busy = state.busy,
+            onDismiss = onCancelWriteConfirmation,
+            onConfirm = { onConfirmWrite(confirmation.id) },
         )
     }
 

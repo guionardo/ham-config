@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import org.hamconfig.R
 import org.hamconfig.config.ChannelEditorForm
 import org.hamconfig.config.ChannelListRules
+import org.hamconfig.config.ChirpCsv
+import org.hamconfig.config.ConfigurationDiff
 import org.hamconfig.config.ChannelMode
 import org.hamconfig.config.ChannelSaveOutcome
 import org.hamconfig.config.Duplex
@@ -33,7 +35,9 @@ import org.hamconfig.config.withSettingValue
 import org.hamconfig.diagnostics.BackupSummary
 import org.hamconfig.diagnostics.CableReadiness
 import org.hamconfig.diagnostics.ChannelEditorSession
+import org.hamconfig.diagnostics.CsvImportPlanner
 import org.hamconfig.diagnostics.DiagnosticUiState
+import org.hamconfig.diagnostics.WriteConfirmation
 import org.hamconfig.diagnostics.DraftDecisionPrompt
 import org.hamconfig.diagnostics.DraftJournalIssue
 import org.hamconfig.diagnostics.DraftJournalIssueKind
@@ -108,7 +112,7 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     onReadRadio = {},
                     onWriteBackup = {},
                     onConfirmWrite = {},
-                    onCancelWriteConfirmation = {},
+                    onCancelWriteConfirmation = { state = state.copy(writeConfirmation = null) },
                     onResolveDraftDecision = {},
                     onRetryDraftPersistence = {},
                     onDiscardUnresolvedDraftJournal = {},
@@ -118,6 +122,13 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     onConfirmRecoveryAcknowledgment = {},
                     onCancelRecoveryConfirmation = {},
                     onImportCsv = {},
+                    onFinishCsvPreview = { preview, mode ->
+                        val candidate = mode?.let {
+                            preview.candidate(it, state.configuration, state.localImage.sourceRevision)
+                        }
+                        if (candidate != null) edit(candidate)
+                        state = state.copy(importPreview = null)
+                    },
                     onExportCsv = {},
                     onApplyConfiguration = {},
                     onDiscardConfiguration = {},
@@ -157,6 +168,7 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     },
                     initialTab = when {
                         scenario == SCENARIO_RT85 -> "settings"
+                        scenario.startsWith("review-") -> "channels"
                         scenario.startsWith("backups") -> "backups"
                         scenario.startsWith("channels") || scenario.startsWith("channel-editor") -> "channels"
                         else -> "radio"
@@ -314,6 +326,37 @@ class DiagnosticSimulationActivity : ComponentActivity() {
                     configuration = configuration,
                     lastBackup = null,
                     localImage = base.localImage.copy(sourceModel = model),
+                )
+            }
+            "review-import", "review-invalid", "review-draft", "review-write", "review-unknown" -> {
+                val original = sampleChannelsConfiguration()
+                val candidate = original.copy(
+                    channels = listOf(
+                        original.channels[0].copy(location = 2),
+                        original.channels[1].copy(rxFrequencyHz = 147_180_000L),
+                        RadioChannel(3, "NEW", 145_500_000L),
+                    ),
+                ).withSettingValue("squelch", 5)!!
+                val preview = when (scenario) {
+                    "review-import" -> CsvImportPlanner.preview(ChirpCsv.export(candidate), original, 1)
+                    "review-invalid" -> CsvImportPlanner.preview(
+                        ChirpCsv.header.joinToString(",") + "\n1,BAD,1146.940\n1,DUP,146.520",
+                        original,
+                        1,
+                    )
+                    else -> null
+                }
+                val source = if (scenario == "review-unknown") null else original
+                val confirmation = if (scenario == "review-write" || scenario == "review-unknown") {
+                    WriteConfirmation(1, SIMULATED_DEVICE_ID, sampleBinding(), 1, ConfigurationDiff.between(source, candidate))
+                } else null
+                base.copy(
+                    configuration = if (preview == null) candidate else original,
+                    reviewSource = source,
+                    importPreview = preview,
+                    configDirty = confirmation == null,
+                    localImage = base.localImage.copy(hasDraft = confirmation == null),
+                    writeConfirmation = confirmation,
                 )
             }
             SCENARIO_CHANNELS_LIST -> base.copy(

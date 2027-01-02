@@ -136,7 +136,7 @@ fun EditorActionsCard(
                     Text(stringResource(R.string.action_export_csv))
                 }
                 Button(onClick = onApply, enabled = dirty && !busy) {
-                    Text(stringResource(R.string.action_apply_config))
+                    Text(stringResource(R.string.review_and_save))
                 }
                 OutlinedButton(onClick = onDiscard, enabled = dirty && !busy) {
                     Text(stringResource(R.string.action_discard_config))

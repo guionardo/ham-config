@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
                             arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"),
                         )
                     },
+                    onFinishCsvPreview = viewModel::finishCsvPreview,
                     onExportCsv = { exportCsvLauncher.launch("ham-config-channels.csv") },
                     onApplyConfiguration = viewModel::applyConfiguration,
                     onDiscardConfiguration = viewModel::discardConfigurationChanges,

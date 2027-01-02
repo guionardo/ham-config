@@ -35,6 +35,7 @@ import org.hamconfig.config.ChannelEditorForm
 import org.hamconfig.config.ChannelListRules
 import org.hamconfig.config.ChannelSaveOutcome
 import org.hamconfig.config.ChirpCsv
+import org.hamconfig.config.ConfigurationDiff
 import org.hamconfig.config.MaidenheadLocator
 import org.hamconfig.config.RadioChannel
 import org.hamconfig.config.RadioConfiguration
@@ -115,6 +116,8 @@ data class DiagnosticUiState(
     val locating: Boolean = false,
     val locationPermissionGranted: Boolean = false,
     val simulated: Boolean = false,
+    val reviewSource: RadioConfiguration? = null,
+    val importPreview: CsvImportPreview? = null,
 ) {
     val selectedDevice: UsbDeviceSummary?
         get() = devices.firstOrNull { it.deviceId == selectedDeviceId }
@@ -157,7 +160,6 @@ private data class AppliedConfiguration(
 private sealed interface PendingDraftAction {
     data class ReadRadio(val deviceId: Int, val model: RadioModel) : PendingDraftAction
     data class OpenBackup(val backup: StoredBackup) : PendingDraftAction
-    data class ImportCsv(val uri: Uri) : PendingDraftAction
     data object CloseActiveImage : PendingDraftAction
 }
 
@@ -252,6 +254,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     state.copy(
                         lastBackup = summary,
                         configuration = outcome.snapshot.configuration,
+                        reviewSource = runCatching {
+                            RadioConfigurationCodecs.forModel(outcome.image.model).decode(outcome.image)
+                        }.getOrNull(),
                         configDirty = true,
                         localImage = LocalImageState(
                             hasSource = true,
@@ -308,6 +313,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                 operation = OperationTransitions.begin(phase, message, token, totalBlocks),
                 notice = null,
                 draftPrompt = null,
+                importPreview = null,
                 writeConfirmation = null,
                 recoveryConfirmation = null,
             )
@@ -472,21 +478,21 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             DraftDecision.CANCEL -> setNotice(app.getString(R.string.msg_draft_kept), isError = false)
             DraftDecision.DISCARD_AND_CONTINUE -> {
                 if (DraftDecisionRules.shouldContinue(decision, saveSucceeded = null)) {
-                    action?.let { executePendingDraftAction(it, decision) }
+                    action?.let { executePendingDraftAction(it) }
                 }
             }
             DraftDecision.SAVE_DRAFT -> {
                 viewModelScope.launch {
                     val saved = saveDraftOperation()
                     if (DraftDecisionRules.shouldContinue(decision, saveSucceeded = saved)) {
-                        action?.let { executePendingDraftAction(it, decision) }
+                        action?.let { executePendingDraftAction(it) }
                     }
                 }
             }
         }
     }
 
-    private fun executePendingDraftAction(action: PendingDraftAction, decision: DraftDecision? = null) {
+    private fun executePendingDraftAction(action: PendingDraftAction) {
         when (action) {
             is PendingDraftAction.ReadRadio -> {
                 _uiState.update { it.copy(selectedDeviceId = action.deviceId, selectedRadioModel = action.model) }
@@ -495,39 +501,6 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             }
             is PendingDraftAction.OpenBackup -> executeLoadSavedBackup(action.backup)
             PendingDraftAction.CloseActiveImage -> executeCloseActiveImage()
-            is PendingDraftAction.ImportCsv -> {
-                val state = _uiState.value
-                val current = state.configuration ?: return
-                val source = if (decision == DraftDecision.DISCARD_AND_CONTINUE) {
-                    val image = lastReadImage ?: run {
-                        setNotice(app.getString(R.string.msg_csv_import_failed, "Source image unavailable."), isError = true)
-                        return
-                    }
-                    runCatching { RadioConfigurationCodecs.forModel(image.model).decode(image) }.getOrNull()
-                        ?: run {
-                            setNotice(
-                                app.getString(R.string.msg_csv_import_failed, "Source configuration could not be decoded."),
-                                isError = true,
-                            )
-                            return
-                        }
-                } else {
-                    null
-                }
-                val base = runCatching {
-                    CsvImportPlanner.baseConfigurationForDecision(decision, current, source)
-                }.getOrElse { error ->
-                    setNotice(
-                        app.getString(
-                            R.string.msg_csv_import_failed,
-                            error.message ?: error.javaClass.simpleName,
-                        ),
-                        isError = true,
-                    )
-                    return
-                }
-                executeImportCsv(action.uri, base)
-            }
         }
     }
 
@@ -955,6 +928,9 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
         }
         val summary = state.lastBackup ?: return
         val device = state.selectedDevice ?: return
+        val image = lastReadImage ?: return
+        val saved = runCatching { RadioConfigurationCodecs.forModel(image.model).decode(image) }.getOrNull()
+        val review = saved?.let { ConfigurationDiff.between(state.reviewSource, it) }
         val id = ++confirmationCounter
         _uiState.update {
             it.copy(
@@ -963,6 +939,7 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     deviceId = device.deviceId,
                     source = summary.toSourceBinding(),
                     sourceRevision = state.localImage.sourceRevision,
+                    review = review,
                 ),
                 recoveryConfirmation = null,
                 notice = null,
@@ -1798,17 +1775,11 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
 
     fun importCsv(uri: Uri) {
         val state = _uiState.value
-        if (state.configuration == null) {
+        val current = state.configuration ?: run {
             setNotice(app.getString(R.string.msg_config_no_radio), isError = true)
             return
         }
-        if (state.operation.isBusy) return
-        if (!ensureDraftJournalWritable()) return
-        if (promptIfDirty(PendingDraftAction.ImportCsv(uri), app.getString(R.string.draft_prompt_import_csv))) return
-        executeImportCsv(uri, state.configuration)
-    }
-
-    private fun executeImportCsv(uri: Uri, baseConfiguration: RadioConfiguration) {
+        if (state.busy || state.channelEditor != null || state.importPreview != null) return
         if (!ensureDraftJournalWritable()) return
         val token = beginOperation(
             OperationPhase.IMPORTING_CSV,
@@ -1820,59 +1791,54 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
                     val text = app.contentResolver.openInputStream(uri)
                         ?.bufferedReader(Charsets.UTF_8)
                         ?.use { it.readText() }
-                        ?: throw IOException("Could not open the selected CSV file.")
-                    CsvImportPlanner.buildImportedConfiguration(text, baseConfiguration)
+                        ?: throw IOException()
+                    CsvImportPlanner.preview(text, current, state.localImage.sourceRevision)
                 }
             }
-            result.onSuccess { imported ->
-                if (_uiState.value.operation.token != token) return@onSuccess
-                val outcome = commitDraftEdit(imported) {
-                    _uiState.update { state ->
-                        if (state.operation.token != token) state else state.copy(
-                            operation = OperationState(),
-                            configuration = imported,
-                            configDirty = true,
-                            localImage = state.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
-                            notice = StatusNotice(
-                                app.getString(R.string.msg_csv_imported, imported.channels.size),
-                            ),
-                            writeConfirmation = null,
-                        )
-                    }
-                }
-                when (outcome) {
-                    DraftEditOutcome.Persisted -> _uiState.update { it.copy(draftPersistenceError = null) }
-                    is DraftEditOutcome.Rejected -> updateOperation(token) {
-                        OperationTransitions.failed(
-                            it,
-                            token,
-                            app.getString(
-                                R.string.msg_draft_barrier_failed,
-                                outcome.error.message ?: outcome.error.javaClass.simpleName,
-                            ),
-                        )
-                    }
-                    is DraftEditOutcome.Unsaved -> _uiState.update {
-                        it.copy(
-                            draftPersistenceError = app.getString(
-                                R.string.msg_draft_persist_failed,
-                                outcome.error.message ?: outcome.error.javaClass.simpleName,
-                            ),
-                        )
-                    }
-                }
-            }.onFailure { error ->
-                updateOperation(token) {
-                    OperationTransitions.failed(
-                        it,
-                        token,
-                        app.getString(
-                            R.string.msg_csv_import_failed,
-                            error.message ?: error.javaClass.simpleName,
-                        ),
-                    )
-                }
+            _uiState.update { latest ->
+                if (latest.operation.token != token) latest else latest.copy(
+                    operation = state.operation,
+                    importPreview = result.getOrNull(),
+                    notice = if (result.isFailure) {
+                        StatusNotice(app.getString(R.string.csv_open_error), error = true)
+                    } else state.notice,
+                )
             }
+        }
+    }
+
+    fun finishCsvPreview(preview: CsvImportPreview, mode: CsvImportMode?) {
+        val state = _uiState.value
+        if (state.importPreview !== preview || state.busy) return
+        if (mode == null) {
+            _uiState.update { it.copy(importPreview = null) }
+            return
+        }
+        if (state.channelEditor != null || !ensureDraftJournalWritable()) return
+        val candidate = preview.candidate(mode, state.configuration, state.localImage.sourceRevision)
+        if (candidate == null) {
+            _uiState.update {
+                it.copy(importPreview = null, notice = StatusNotice(app.getString(R.string.csv_stale), true))
+            }
+            return
+        }
+        if (candidate == state.configuration) {
+            _uiState.update { it.copy(importPreview = null) }
+            return
+        }
+        val outcome = commitDraftEdit(candidate) {
+            _uiState.update {
+                it.copy(
+                    configuration = candidate,
+                    configDirty = true,
+                    localImage = it.localImage.copy(hasSource = true, hasDraft = true, recoveredDraft = false),
+                    writeConfirmation = null,
+                    importPreview = null,
+                )
+            }
+        }
+        if (handleDraftEditOutcome(outcome) && outcome == DraftEditOutcome.Persisted) {
+            setNotice(app.getString(R.string.msg_csv_imported, preview.imported.size), isError = false)
         }
     }
 
@@ -1949,6 +1915,8 @@ class DiagnosticsViewModel(application: Application) : AndroidViewModel(applicat
             state.copy(
                 lastBackup = null,
                 configuration = null,
+                reviewSource = null,
+                importPreview = null,
                 configDirty = false,
                 localImage = LocalImageState(),
                 channelEditor = null,
