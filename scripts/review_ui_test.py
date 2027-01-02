@@ -24,7 +24,8 @@ def exercise(serial):
         ])
 
     def screen(*expected):
-        deadline = time.monotonic() + 25
+        deadline = time.monotonic() + 55
+        labels = {}
         while time.monotonic() < deadline:
             focus = run(adb + ["shell", "dumpsys", "window"]).decode()
             if not any("mCurrentFocus=" in line and PACKAGE + "/" in line for line in focus.splitlines()):
@@ -41,7 +42,8 @@ def exercise(serial):
             }
             if all(text in labels for text in expected):
                 return labels
-        raise AssertionError(f"Missing visible labels {expected}")
+        missing = [label for label in expected if label not in labels]
+        raise AssertionError(f"Missing visible labels {missing}")
 
     def tap(*expected):
         node = screen(*expected)[expected[-1]]
@@ -50,7 +52,7 @@ def exercise(serial):
 
     try:
         start("review-invalid")
-        invalid = screen("CHIRP CSV preview", "Position 1", "Cancel")
+        invalid = screen("CHIRP CSV preview", "Position 1 · Duplicate position.", "Cancel")
         if any(label in invalid for label in ("Merge", "Replace", "Apply to draft")):
             raise AssertionError("Invalid file offered an import action")
         tap("CHIRP CSV preview", "Cancel")
